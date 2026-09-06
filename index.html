@@ -2412,11 +2412,39 @@ function ExpiredTrialScreen({ user, onLogout }) {
     </div>
   );
 }
+// Hiện khi tài khoản đăng nhập được (dùng chung Supabase Auth với Pipe Design Project Assistant) nhưng
+// CHƯA TỪNG đăng ký qua ĐÚNG app này (không có dòng Profile nào gắn app="pipe_design_assistant") — tránh
+// trường hợp người chỉ đăng ký bên app kia lại tự động vào được app này.
+function NotRegisteredScreen({ user, onLogout }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center px-4">
+      <div className="bg-white rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.08)] border border-[#EDE6D6] p-8 max-w-md w-full text-center">
+        <div className="w-12 h-12 rounded-full bg-[#FEF3DE] flex items-center justify-center mx-auto mb-4 text-[#B8791A]">
+          <Lock size={24} />
+        </div>
+        <h2 className="text-xl font-bold text-[#1F3B36]">Tài khoản chưa đăng ký cho app này</h2>
+        <p className="text-xs text-[#7D8B87] mt-2 leading-relaxed">
+          Tài khoản <strong className="text-[#243B36]">{user.email}</strong> chưa từng đăng ký sử dụng Pipe Design Assistant.
+        </p>
+        <div className="my-6 p-4 bg-[#FAF7EF] rounded-2xl border border-[#E7E0CE] text-left">
+          <p className="text-xs text-[#7D8B87]">Vui lòng đăng ký (Sign Up) trực tiếp trên app này, hoặc liên hệ Admin nếu bạn cho rằng đây là nhầm lẫn.</p>
+        </div>
+        <button
+          onClick={onLogout}
+          className="w-full flex items-center justify-center gap-2 rounded-2xl py-2.5 font-medium text-[#7D8B87] border border-[#E7E0CE] hover:bg-[#FAF7EF] transition text-sm"
+        >
+          <LogOut size={15} /> Đăng xuất
+        </button>
+      </div>
+    </div>
+  );
+}
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [trialDaysLeft, setTrialDaysLeft] = useState(0);
   const [isTrialExpired, setIsTrialExpired] = useState(false);
+  const [isNotRegistered, setIsNotRegistered] = useState(false);
   React.useEffect(() => {
     if (!supabase) {
       setLoading(false);
@@ -2445,10 +2473,16 @@ export default function App() {
   // ĐƯỢC ƯU TIÊN dùng thay cho công thức mặc định — đây là cách admin "kéo dài ngày" qua Supabase.
   // LƯU Ý: tên bảng/cột thật trên Supabase có chữ hoa + khoảng trắng (xác nhận qua information_schema):
   // bảng "Profile" (không phải "profiles"), cột "ID" (uuid), "Trial expires at" (date, không phải trial_expires_at).
+  //
+  // BUG FIX (chặn đăng nhập chéo giữa 2 app dùng chung Supabase Auth): TRƯỚC ĐÂY mặc định luôn tính
+  // created_at + TRIAL_DAYS ngay cả khi KHÔNG có dòng Profile nào gắn app="pipe_design_assistant" — nghĩa
+  // là 1 tài khoản chỉ đăng ký bên Pipe Design Project Assistant vẫn tự động vào được app này với 14 ngày
+  // miễn phí. Giờ: KHÔNG có dòng đúng app này -> từ chối hẳn (isNotRegistered=true), CHỈ khi CÓ dòng đúng
+  // app này (dù ngày để trống) mới áp mặc định TRIAL_DAYS.
   const checkUserTrial = async (userData) => {
     setUser(userData);
-    const createdAt = new Date(userData.created_at);
-    let expiresAt = new Date(createdAt.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000); // mặc định như cũ
+    let expiresAt = null;
+    let foundRowForThisApp = false;
 
     try {
       const { data: profileRow, error: profileErr } = await supabase
@@ -2459,13 +2493,32 @@ export default function App() {
         .maybeSingle();
       if (profileErr) {
         console.log("Lỗi đọc Profile (bảng/cột có thể chưa đúng hoặc bị RLS chặn):", profileErr);
-      } else if (profileRow && profileRow['Trial expires at']) {
-        expiresAt = new Date(profileRow['Trial expires at']); // admin đã gia hạn -> dùng mốc này
+      } else if (profileRow) {
+        foundRowForThisApp = true;
+        if (profileRow['Trial expires at']) {
+          expiresAt = new Date(profileRow['Trial expires at']); // admin đã gia hạn -> dùng mốc này
+        }
       }
     } catch (errProfile) {
-      console.log("Không đọc được Trial expires at, dùng mặc định created_at+TRIAL_DAYS:", errProfile);
+      console.log("Không đọc được Trial expires at:", errProfile);
     }
 
+    if (!foundRowForThisApp) {
+      // Tài khoản này chưa từng đăng ký qua ĐÚNG app này (có thể chỉ đăng ký bên app kia) -> từ chối.
+      setIsNotRegistered(true);
+      setIsTrialExpired(false);
+      setTrialDaysLeft(0);
+      setLoading(false);
+      return;
+    }
+    if (!expiresAt) {
+      // Có dòng Profile đúng app này nhưng chưa set ngày cụ thể -> người dùng THẬT vừa đăng ký qua app
+      // này (dòng được tự tạo lúc Sign Up) -> áp mặc định TRIAL_DAYS ngày tính từ lúc tạo tài khoản.
+      const createdAt = new Date(userData.created_at);
+      expiresAt = new Date(createdAt.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+    }
+
+    setIsNotRegistered(false);
     const now = new Date();
     const daysLeft = Math.ceil((expiresAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     setTrialDaysLeft(daysLeft > 0 ? daysLeft : 0);
@@ -2475,12 +2528,17 @@ export default function App() {
   const handleLogout = async () => {
     if (supabase) await supabase.auth.signOut();
     setUser(null);
+    setIsNotRegistered(false);
+    setIsTrialExpired(false);
   };
   if (loading) {
     return <div className="min-h-screen flex items-center justify-center text-sm font-medium text-[#7D8B87]">Đang kết nối cơ sở dữ liệu...</div>;
   }
   if (!user) {
     return <AuthForm onLoginSuccess={checkUserTrial} />;
+  }
+  if (isNotRegistered) {
+    return <NotRegisteredScreen user={user} onLogout={handleLogout} />;
   }
   if (isTrialExpired) {
     return <ExpiredTrialScreen user={user} onLogout={handleLogout} />;
