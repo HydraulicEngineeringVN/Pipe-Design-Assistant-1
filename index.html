@@ -30,6 +30,9 @@ const SUPABASE_URL = "https://wmzooetuftsfdqonktzg.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_k2pLpEZI2P-6zjsmNp0idA_jKroImfk";
 const supabase = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 const TRIAL_DAYS = 14;
+// APP_NAME: dùng để lọc đúng dòng của app này trong bảng "Profile" dùng chung với Pipe Design Project
+// Assistant (NEXT GEN) sau khi gộp 2 project Supabase làm 1 — mỗi app có hạn dùng thử riêng qua cột "app".
+const APP_NAME = "pipe_design_assistant";
 /*
 CUSTOM-FIXTURE-HARDENED-V08-2026-08-16
 SOURCE: PipeDesignAssistant_CUSTOM_FIXTURE_FINAL.jsx (SHA256 5eb5c3a93a0fe6ccb1dda54542bd9183e5a68f2aaefbd98a9654e7a22363d1cc)
@@ -2307,7 +2310,9 @@ function AuthForm({ onLoginSuccess }) {
           try {
              // FIX: bảng thật trên Supabase là "Profile" (viết hoa P), cột ID/Email (viết hoa) — không có cột created_at.
             // Không set "Trial expires at" ở đây -> để trống -> checkUserTrial() tự fallback về mặc định TRIAL_DAYS ngày.
-            await supabase.from('Profile').insert([{ ID: data.user.id, Email: email }]);
+            // Thêm "app" để đánh dấu dòng này thuộc về Pipe Design Assistant (bảng Profile giờ dùng chung
+            // với Pipe Design Project Assistant sau khi gộp project Supabase).
+            await supabase.from('Profile').insert([{ ID: data.user.id, Email: email, app: APP_NAME }]);
           } catch(errProfile) {
              console.log("Lỗi tạo profile:", errProfile);
           }
@@ -2450,6 +2455,7 @@ export default function App() {
         .from('Profile')
         .select('"Trial expires at"')
         .eq('ID', userData.id)
+        .eq('app', APP_NAME) // Bảng Profile giờ dùng chung với app khác — chỉ lấy đúng dòng của app này.
         .maybeSingle();
       if (profileErr) {
         console.log("Lỗi đọc Profile (bảng/cột có thể chưa đúng hoặc bị RLS chặn):", profileErr);
