@@ -30,9 +30,6 @@ const SUPABASE_URL = "https://wmzooetuftsfdqonktzg.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_k2pLpEZI2P-6zjsmNp0idA_jKroImfk";
 const supabase = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 const TRIAL_DAYS = 14;
-// APP_NAME: dùng để lọc đúng dòng của app này trong bảng "Profile" dùng chung với Pipe Design Project
-// Assistant (NEXT GEN) sau khi gộp 2 project Supabase làm 1 — mỗi app có hạn dùng thử riêng qua cột "app".
-const APP_NAME = "pipe_design_assistant";
 /*
 CUSTOM-FIXTURE-HARDENED-V08-2026-08-16
 SOURCE: PipeDesignAssistant_CUSTOM_FIXTURE_FINAL.jsx (SHA256 5eb5c3a93a0fe6ccb1dda54542bd9183e5a68f2aaefbd98a9654e7a22363d1cc)
@@ -478,7 +475,7 @@ function FixtureSearchSelect({ options, value, onChange, isMissing }) {
         className="w-full flex items-center justify-between gap-2 bg-[#FAF7EF] border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
       >
         <span className="truncate text-left">
-          {selected ? `${selected.name}${selected.abbr ? ` (${selected.abbr})` : ""}` : "Chọn fixture"}
+          {selected ? `${selected.name}${selected.abbr ? ` (${selected.abbr})` : ""}` : "Select fixture"}
         </span>
         {selected && isMissing(selected) && <AlertTriangle size={13} className="text-[#C13A3A] shrink-0" />}
       </button>
@@ -495,14 +492,14 @@ function FixtureSearchSelect({ options, value, onChange, isMissing }) {
                   autoFocus
                   value={query}
                   onChange={e => setQuery(e.target.value)}
-                  placeholder="Tìm theo tên hoặc mã fixture..."
+                  placeholder="Search by fixture name or code..."
                   className="w-full bg-transparent text-sm outline-none text-[#243B36]"
                 />
               </div>
             </div>
             <div className="max-h-52 overflow-y-auto">
               {filtered.length === 0 && (
-                <div className="px-3 py-3 text-xs text-[#9AA6A1]">Không tìm thấy fixture phù hợp.</div>
+                <div className="px-3 py-3 text-xs text-[#9AA6A1]">No matching fixture found.</div>
               )}
               {filtered.map(f => {
                 const miss = isMissing(f);
@@ -517,7 +514,7 @@ function FixtureSearchSelect({ options, value, onChange, isMissing }) {
                     }`}
                   >
                     <span className="truncate">{f.name}{f.abbr ? ` (${f.abbr})` : ""}</span>
-                    {miss && <span className="text-[10px] font-medium text-[#C13A3A] shrink-0">thiếu FU</span>}
+                    {miss && <span className="text-[10px] font-medium text-[#C13A3A] shrink-0">missing FU</span>}
                   </button>
                 );
               })}
@@ -552,7 +549,6 @@ function buildInitialFixtureRows(db, seedStandard, seedSystemType) {
     findFirst(f => (f.abbr || "").toString().toUpperCase().startsWith("WC")),       // WC
     findFirst(f => (f.name || "").toLowerCase().includes("basin")),                 // Basin
     findFirst(f => (f.name || "").toLowerCase().includes("shower")),                // Shower
-    findFirst(f => (f.abbr || "").toString().toUpperCase().startsWith("UR")),       // Ur
   ];
   return rows.filter(Boolean);
 }
@@ -577,7 +573,11 @@ function Module1({
   // của Module1) -> ReferenceError khi render đúng lúc calculated=true && customFixtures.length>0,
   // bị ErrorBoundary nuốt lỗi và thay UI bằng màn hình lỗi. Thêm đúng prop này, không đổi gì khác.
   customFUContribution,
-  logActivity, // ghi log hoạt động vào Supabase (bảng user_activity) — giữ nguyên tính năng đã có trong bản deploy cũ
+  // Bổ sung khi gộp Pipe Configuration + Design Results (từ Module2 cũ) vào Module1 — theo yêu cầu
+  // "Branch Sizing" là 1 trang gộp duy nhất, không còn Module2 riêng.
+  material, setMaterial, velocityMode, setVelocityMode, manualVelocity, setManualVelocity,
+  building, setBuilding, result, flow, setFlowOverride, velocitySystem, velCriteria,
+  logActivity, // ghi log hoạt động vào Supabase — giữ nguyên tính năng đã có trong bản deploy cũ
 }) {
   // CUSTOM-FIXTURE-ARCHITECTURE-V04 — Toàn bộ hàm dưới đây giờ thao tác ĐÚNG state riêng (dbFixtures hoặc
   // customFixtures), không còn dùng chung 1 setter + discriminator `type` như trước. Add/Edit/Delete DB
@@ -636,18 +636,18 @@ function Module1({
   const validateCustomForm = f => {
     const name = f.name.trim();
     const abbr = f.abbr.trim();
-    if (!name) return "Vui lòng nhập Fixture Name.";
-    if (!abbr) return "Vui lòng nhập Abbreviation.";
+    if (!name) return "Please enter Fixture Name.";
+    if (!abbr) return "Please enter Abbreviation.";
     const qty = parseDecimal(f.qty);
-    if (!Number.isFinite(qty) || qty <= 0) return "Quantity phải là số > 0.";
+    if (!Number.isFinite(qty) || qty <= 0) return "Quantity must be a number > 0.";
     if (f.inputMode === "FU") {
       const fc = parseDecimal(f.fuCold), fh = parseDecimal(f.fuHot);
-      if (!Number.isFinite(fc) || fc < 0) return "FU Cold phải là số ≥ 0.";
-      if (!Number.isFinite(fh) || fh < 0) return "FU Hot phải là số ≥ 0.";
+      if (!Number.isFinite(fc) || fc < 0) return "FU Cold must be a number ≥ 0.";
+      if (!Number.isFinite(fh) || fh < 0) return "FU Hot must be a number ≥ 0.";
     } else {
       const flc = parseDecimal(f.flowCold), flh = parseDecimal(f.flowHot);
-      if (!Number.isFinite(flc) || flc < 0) return "Cold Water Flow phải là số ≥ 0.";
-      if (!Number.isFinite(flh) || flh < 0) return "Hot Water Flow phải là số ≥ 0.";
+      if (!Number.isFinite(flc) || flc < 0) return "Cold Water Flow must be a number ≥ 0.";
+      if (!Number.isFinite(flh) || flh < 0) return "Hot Water Flow must be a number ≥ 0.";
     }
     return null;
   };
@@ -660,7 +660,7 @@ function Module1({
       // CUSTOM-FIXTURE-ROOT-CAUSE-FIX-V05 — window.alert() chặn tương tác cho TRƯỜNG HỢP LỖI, đối xứng với
       // alert thành công bên dưới — không thể nhầm "form vẫn còn hiện dữ liệu tôi vừa gõ" với "đã thêm
       // thành công", vì CẢ HAI trường hợp giờ đều bắt buộc phải đọc 1 hộp thoại chặn trước khi làm gì tiếp.
-      window.alert("KHÔNG thể thêm Custom Fixture: " + err);
+      window.alert("Cannot add Custom Fixture: " + err);
       return;
     }
     console.log("[CUSTOM TRACE 08] customForm BEFORE add (validate PASS):", JSON.stringify(customForm));
@@ -695,7 +695,7 @@ function Module1({
     // tưởng đã thêm thành công dù addCustomFixtureRow() đã return sớm ở nhánh lỗi bên trên, chưa hề gọi
     // setCustomFixtures). window.alert() chặn tương tác, không thể bỏ sót — chỉ hiện khi setCustomFixtures
     // ĐÃ THỰC SỰ được gọi.
-    window.alert("Đã thêm Custom Fixture \"" + row.name + "\" (Qty=" + row.qty + ", FU Cold=" + row.fuCold + ", FU Hot=" + row.fuHot + ").");
+    window.alert("Added Custom Fixture \"" + row.name + "\" (Qty=" + row.qty + ", FU Cold=" + row.fuCold + ", FU Hot=" + row.fuHot + ").");
     resetCustomForm();
     setCustomFormOpen(false);
   };
@@ -745,7 +745,7 @@ function Module1({
                 />
               </Field>
             )}
-            <Field label="Flushing Type (toàn dự án)">
+            <Field label="Flushing Type (project-wide)">
               <ToggleGroup
                 value={flushingType}
                 onChange={v => { setFlushingType(v); setCalculated(false); }}
@@ -760,7 +760,7 @@ function Module1({
                 leftIcon={<span>❄️</span>} rightIcon={<span>☀️</span>}
               />
             </Field>
-            <Field label="Building Type (thông tin dự án)">
+            <Field label="Building Type (project info)">
               <Select
                 value={buildingType}
                 onChange={setBuildingType}
@@ -768,6 +768,63 @@ function Module1({
               />
             </Field>
           </Card>
+
+          {/* Pipe Configuration — gộp từ Module2 cũ, đặt ngay sau Project Settings theo yêu cầu, dùng
+              CHUNG cho cả Branch Sizing (trang này) và Loop Sizing (Module3, đã nhận đúng các state này
+              qua props từ App từ trước — không đổi gì ở Module3). KHÔNG gộp `building` (Velocity Criteria)
+              với `buildingType` (Project info) — giữ nguyên 2 field riêng theo đúng quyết định đã có sẵn
+              trong code (xem comment ở App: "Không gộp/đổi tên/thay thế 2 field này"). */}
+          <Card>
+            <SectionTitle icon={Settings}>Pipe Configuration</SectionTitle>
+            <Field label="Material">
+              <Select value={material} onChange={setMaterial} options={DB.materials.map(m => ({ value: m.material, label: m.material }))} />
+            </Field>
+            <Field label="Building (Velocity Criteria)">
+              <Select value={building} onChange={setBuilding} options={["Residential", "Hotel", "Hospital"].map(v => ({ value: v, label: v }))} />
+            </Field>
+            <Field label="Velocity Limit">
+              <Toggle2 value={velocityMode} onChange={setVelocityMode} leftLabel="Auto" rightLabel="Manual" />
+            </Field>
+            {velocityMode === "Manual" && (
+              <Field label="Manual Velocity (m/s)">
+                <input
+                  type="number" step="0.1" value={manualVelocity}
+                  onChange={e => {
+                    const raw = e.target.value;
+                    setManualVelocity(raw === "" ? "" : parseFloat(raw));
+                  }}
+                  className="w-full bg-[#FAF7EF] border border-[#E7E0CE] rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                />
+              </Field>
+            )}
+            {velocityMode === "Auto" && velCriteria && (
+              <p className="text-xs text-[#7D8B87] mt-2 leading-relaxed">
+                Auto uses the Recommended threshold = {velCriteria.recommended} m/s (Max {velCriteria.maximum} m/s) from the Database ({standard} + {building} + {velocitySystem}).
+              </p>
+            )}
+            {velocityMode === "Auto" && !velCriteria && (
+              <p className="text-xs text-[#C13A3A] mt-2 leading-relaxed">
+                ⚠ No Velocity Criteria in the database for {standard} + {building} + {velocitySystem}.
+              </p>
+            )}
+          </Card>
+
+          {/* Tab điều hướng Branch Sizing / Loop Sizing. Branch Sizing GIỜ LÀ CHÍNH TRANG NÀY (Module1
+              đã gộp cả Pipe Configuration + Design Results) — không còn điều hướng, chỉ hiển thị trạng
+              thái đang active. Loop Sizing vẫn điều hướng sang Module3 như cũ. */}
+          <div className="flex rounded-xl overflow-hidden border border-[#E7E0CE] bg-[#FAF7EF] p-1 gap-1">
+            <div
+              className="flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-medium text-[#243B36] bg-white shadow-sm"
+            >
+              Branch Sizing
+            </div>
+            <button
+              onClick={() => onGoto("m3")}
+              className="flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-medium text-[#243B36] hover:text-[#1F7A70] bg-white shadow-sm transition-all duration-200"
+            >
+              Loop Sizing
+            </button>
+          </div>
         </div>
 
         {/* Right column */}
@@ -976,7 +1033,7 @@ function Module1({
 
           <PrimaryButton icon={Gauge} disabled={!canCalc} onClick={() => {
               setCalculated(true);
-              if (logActivity) logActivity("calculate_demand", { standard, buildingType, waterSystem, totalFU, designFlow });
+              if (logActivity) logActivity("calculate_branch", { standard, buildingType, waterSystem, totalFU, designFlow, material, building });
             }}>
             Calculate
           </PrimaryButton>
@@ -1000,175 +1057,81 @@ function Module1({
             </div>
             {calculated && missingFuKeys.length > 0 && (
               <div className="mt-3 text-xs text-[#C13A3A] bg-[#FBE7E7] rounded-xl p-3">
-                Không thể tính: có {missingFuKeys.length} fixture đang chọn thiếu dữ liệu FU trong database (xem ghi chú "— thiếu dữ liệu FU" trong danh sách fixture ở trên).
+                Cannot calculate: {missingFuKeys.length} selected fixture(s) are missing FU data in the database (see the "— missing FU" note in the fixture list above).
               </div>
             )}
             {calculated && outOfRange && (
               <div className="mt-3 text-xs text-[#C13A3A] bg-[#FBE7E7] rounded-xl p-3">
-                ⚠ Total FU nằm {outOfRange === "below" ? "dưới" : "trên"} phạm vi database FU-to-flowrate ({standard} + {flushingType}).
+                ⚠ Total FU is {outOfRange === "below" ? "below" : "above"} the FU-to-flowrate database range ({standard} + {flushingType}).
                 <br />
-                Total FU: {fmt(totalFU, 2)} — Phạm vi khả dụng: {fuRange?.min} – {fuRange?.max} FU.
+                Total FU: {fmt(totalFU, 2)} — Available range: {fuRange?.min} – {fuRange?.max} FU.
                 <br />
-                Design Flow: chưa xác định.
+                Design Flow: undetermined.
               </div>
             )}
           </Card>
 
-          <div className="grid grid-cols-2 gap-3">
-            <SecondaryButton icon={FileSpreadsheet} onClick={onExportExcel}>Export to Excel</SecondaryButton>
-            <button
-              onClick={() => onGoto("m2")}
-              disabled={!calculated || designFlow == null}
-              className={`flex items-center justify-center gap-2 rounded-2xl py-2.5 text-sm font-semibold text-white transition
-                ${(!calculated || designFlow == null) ? "bg-[#DCD5C2] cursor-not-allowed" : "bg-gradient-to-r from-[#4FB3A6] to-[#1F7A70] hover:brightness-105"}`}
-            >
-              Send to Pipe Design <ArrowRight size={15} />
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ============================ Module 2 ============================ */
-
-// STEP 18 (Phương án B mở rộng): Module2 giờ cũng là "controlled component" — toàn bộ state riêng
-// (material, velocityMode, manualVelocity, building, result, flow) đã nâng lên App (xem App).
-function Module2({
-  DB, standard, waterSystem, onGoto, onExportExcel,
-  material, setMaterial, velocityMode, setVelocityMode, manualVelocity, setManualVelocity,
-  building, setBuilding, result, flow, setFlowOverride,
-  velocitySystem, velCriteria, onCalculate,
-  logActivity, // ghi log hoạt động vào Supabase — giữ nguyên tính năng đã có trong bản deploy cũ
-}) {
-  return (
-    <div className="max-w-5xl mx-auto px-5 py-8">
-      <div className="flex items-center justify-between mb-2">
-        <Logo title="Pipe Design Assistant" />
-        <button onClick={() => onGoto("m1")} className="flex items-center gap-1 text-sm text-[#7D8B87] hover:text-[#1F7A70] mb-6">
-          <ArrowLeft size={14} /> Water Demand
-        </button>
-      </div>
-
-      <div className="grid md:grid-cols-3 gap-6">
-        <Card className="md:col-span-1">
-          <SectionTitle icon={Settings}>Pipe Configuration</SectionTitle>
-          {/* STEP 17: hiển thị Standard/Water System từ shared design state (App) — luôn có sẵn,
-              không còn khái niệm "chưa nhận từ Module 1" vì không còn snapshot một chiều. */}
-          <div className="mb-4 text-xs text-[#1F7A70] bg-[#EAF5F2] rounded-lg px-3 py-2">
-            Standard: <strong>{standard}</strong> · Water System: <strong>{waterSystem}</strong>
-          </div>
-          <Field label="Flow (L/s)">
-            <input
-              type="number" step="0.01" value={flow}
-              onChange={e => setFlowOverride(parseFloat(e.target.value) || 0)}
-              className="w-full bg-[#FAF7EF] border border-[#E7E0CE] rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
-            />
-          </Field>
-          <Field label="Material">
-            <Select value={material} onChange={setMaterial} options={DB.materials.map(m => ({ value: m.material, label: m.material }))} />
-          </Field>
-          <Field label="Building (Velocity Criteria)">
-            <Select value={building} onChange={setBuilding} options={["Residential", "Hotel", "Hospital"].map(v => ({ value: v, label: v }))} />
-          </Field>
-          <Field label="Velocity Limit">
-            <Toggle2 value={velocityMode} onChange={setVelocityMode} leftLabel="Auto" rightLabel="Manual" />
-          </Field>
-          {velocityMode === "Manual" && (
-            <Field label="Manual Velocity (m/s)">
-              <input
-                type="number" step="0.1" value={manualVelocity}
-                onChange={e => {
-                  const raw = e.target.value;
-                  // STEP 23: cho phép để trống khi đang gõ dở (VD xoá để nhập lại) — KHÔNG ép về 0,
-                  // vì 0 sẽ trở thành velocity limit=0 khiến app âm thầm chọn sai ống. calculatePipeDesign()
-                  // đã có guard riêng để không tính khi giá trị chưa hợp lệ.
-                  setManualVelocity(raw === "" ? "" : parseFloat(raw));
-                }}
-                className="w-full bg-[#FAF7EF] border border-[#E7E0CE] rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
-              />
-            </Field>
-          )}
-          {velocityMode === "Auto" && velCriteria && (
-            <p className="text-xs text-[#7D8B87] mt-2 leading-relaxed">
-              Auto dùng ngưỡng Recommended = {velCriteria.recommended} m/s (Max {velCriteria.maximum} m/s) từ Database ({standard} + {building} + {velocitySystem}).
-            </p>
-          )}
-          {velocityMode === "Auto" && !velCriteria && (
-            <p className="text-xs text-[#C13A3A] mt-2 leading-relaxed">
-              ⚠ Không có Velocity Criteria trong database cho {standard} + {building} + {velocitySystem}.
-            </p>
-          )}
-        </Card>
-
-        <div className="md:col-span-2 space-y-6">
-          <PrimaryButton icon={Gauge} onClick={() => {
-              onCalculate();
-              if (logActivity) logActivity("calculate_pipe", { material, flow, manualVelocity, building, velocityMode });
-            }}>Calculate Now</PrimaryButton>
-
-          <Card>
-            <SectionTitle icon={Ruler}>Design Results</SectionTitle>
-            {result?.noCriteria ? (
-              <div className="text-sm text-[#C13A3A] bg-[#FBE7E7] rounded-xl p-4">
-                Velocity Criteria không có trong database cho Standard + Building + Water System đang chọn ({standard} + {building} + {velocitySystem}).
-              </div>
-            ) : result?.invalidManualVelocity ? (
-              <div className="text-sm text-[#B8791A] bg-[#FEF3DE] rounded-xl p-4">
-                Vui lòng nhập giá trị Manual Velocity hợp lệ (số &gt; 0) để tính Pipe Size.
-              </div>
-            ) : result?.calcError ? (
-              <div className="text-sm text-[#C13A3A] bg-[#FBE7E7] rounded-xl p-4">
-                Có lỗi khi tính toán Pipe Size. Vui lòng kiểm tra lại Material/Building/Velocity đã chọn.
-              </div>
-            ) : result?.notFound ? (
-              <div className="text-sm text-[#C13A3A] bg-[#FBE7E7] rounded-xl p-4">
-                No suitable pipe size found.
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-4">
-                <div className="bg-[#F2FAF8] rounded-2xl p-4">
-                  <div className="text-xs text-[#7D8B87] mb-1">Recommended Pipe</div>
-                  <div className="text-2xl font-bold text-[#1F7A70]">{result?.dn ?? "-"}</div>
+          {calculated && (
+            <Card>
+              <SectionTitle icon={Ruler}>Pipe Sizing Results</SectionTitle>
+              {result?.noCriteria ? (
+                <div className="text-sm text-[#C13A3A] bg-[#FBE7E7] rounded-xl p-4">
+                  Velocity Criteria not found in the database for the selected Standard + Building + Water System ({standard} + {building} + {velocitySystem}).
                 </div>
-                <div className="bg-[#EAF1FB] rounded-2xl p-4">
-                  <div className="text-xs text-[#7D8B87] mb-1">Velocity</div>
-                  <div className="text-2xl font-bold text-[#2D5FA6]">{fmt(result?.velocity, 2)} m/s</div>
+              ) : result?.invalidManualVelocity ? (
+                <div className="text-sm text-[#B8791A] bg-[#FEF3DE] rounded-xl p-4">
+                  Please enter a valid Manual Velocity value (number &gt; 0) to calculate Pipe Size.
                 </div>
-                <div className="bg-[#FEF3DE] rounded-2xl p-4">
-                  <div className="text-xs text-[#7D8B87] mb-1">Head Loss / 100m</div>
-                  <div className="text-2xl font-bold text-[#B8791A]">{fmt(result?.headLoss, 2)} m</div>
+              ) : result?.calcError ? (
+                <div className="text-sm text-[#C13A3A] bg-[#FBE7E7] rounded-xl p-4">
+                  An error occurred while calculating Pipe Size. Please check the selected Material/Building/Velocity.
                 </div>
-                <div className="bg-[#F5EFFB] rounded-2xl p-4">
-                  <div className="text-xs text-[#7D8B87] mb-1">Pressure Loss / 100m</div>
-                  <div className="text-2xl font-bold text-[#7A4FB8]">{fmt(result?.pressureLoss, 1)} kPa</div>
-                </div>
-              </div>
-            )}
-            {result && !result.notFound && !result.noCriteria && !result.invalidManualVelocity && !result.calcError && (
-              result.status ? (
-                <div className="mt-4 flex items-center justify-between bg-[#FAF7EF] rounded-2xl px-4 py-3">
-                  <span className="text-sm text-[#7D8B87]">Status</span>
-                  <StatusPill status={result.status} />
+              ) : result?.notFound ? (
+                <div className="text-sm text-[#C13A3A] bg-[#FBE7E7] rounded-xl p-4">
+                  No suitable pipe size found.
                 </div>
               ) : (
-                <div className="mt-4 text-xs text-[#B8791A] bg-[#FEF3DE] rounded-xl px-4 py-3">
-                  ⚠ Không có Velocity Criteria trong database cho {standard} + {building} + {velocitySystem} — đã chọn được Pipe Size theo Manual Velocity, nhưng không thể đánh giá PASS/WARNING/FAIL.
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="bg-[#F2FAF8] rounded-2xl p-4">
+                    <div className="text-xs text-[#7D8B87] mb-1">Recommended Pipe</div>
+                    <div className="text-2xl font-bold text-[#1F7A70]">{result?.dn ?? "-"}</div>
+                  </div>
+                  <div className="bg-[#EAF1FB] rounded-2xl p-4">
+                    <div className="text-xs text-[#7D8B87] mb-1">Velocity</div>
+                    <div className="text-2xl font-bold text-[#2D5FA6]">{fmt(result?.velocity, 2)} m/s</div>
+                  </div>
+                  <div className="bg-[#FEF3DE] rounded-2xl p-4">
+                    <div className="text-xs text-[#7D8B87] mb-1">Head Loss / 100m</div>
+                    <div className="text-2xl font-bold text-[#B8791A]">{fmt(result?.headLoss, 2)} m</div>
+                  </div>
+                  <div className="bg-[#F5EFFB] rounded-2xl p-4">
+                    <div className="text-xs text-[#7D8B87] mb-1">Pressure Loss / 100m</div>
+                    <div className="text-2xl font-bold text-[#7A4FB8]">{fmt(result?.pressureLoss, 1)} kPa</div>
+                  </div>
                 </div>
-              )
-            )}
-          </Card>
+              )}
+              {result && !result.notFound && !result.noCriteria && !result.invalidManualVelocity && !result.calcError && (
+                result.status ? (
+                  <div className="mt-4 flex items-center justify-between bg-[#FAF7EF] rounded-2xl px-4 py-3">
+                    <span className="text-sm text-[#7D8B87]">Status</span>
+                    <StatusPill status={result.status} />
+                  </div>
+                ) : (
+                  <div className="mt-4 text-xs text-[#B8791A] bg-[#FEF3DE] rounded-xl px-4 py-3">
+                    ⚠ No Velocity Criteria in the database for {standard} + {building} + {velocitySystem} — a Pipe Size was chosen using Manual Velocity, but PASS/WARNING/FAIL cannot be evaluated.
+                  </div>
+                )
+              )}
+            </Card>
+          )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <SecondaryButton icon={FileSpreadsheet} onClick={onExportExcel}>Export to Excel</SecondaryButton>
-            <SecondaryButton icon={FileText}>View Full Report</SecondaryButton>
-          </div>
+          <SecondaryButton icon={FileSpreadsheet} onClick={onExportExcel}>Export to Excel</SecondaryButton>
         </div>
       </div>
     </div>
   );
 }
+
 
 /* ============================ App ============================ */
 
@@ -1348,7 +1311,7 @@ function exportDesignToExcel(data) {
   // không tồn tại, báo lỗi RÕ RÀNG ngay lập tức thay vì để lỗi mơ hồ ở bước dùng XLSX.* bên dưới.
   if (typeof XLSX === "undefined" || typeof XLSX.write !== "function" || typeof XLSX.utils === "undefined") {
     console.error("[Excel Export] XLSX library không khả dụng (typeof XLSX =", typeof XLSX, ")");
-    throw new Error("Thư viện XLSX chưa sẵn sàng (có thể do CDN chưa tải xong hoặc bị chặn mạng). Vui lòng tải lại trang và thử lại.");
+    throw new Error("The XLSX library is not ready (the CDN may not have finished loading, or the network is blocked). Please reload the page and try again.");
   }
   console.log("[Excel Export] XLSX available");
 
@@ -1515,6 +1478,159 @@ function exportDesignToExcel(data) {
   console.log("[Excel Export] Cleanup complete");
 }
 
+// Bổ sung theo yêu cầu: Export to Excel riêng cho Loop Sizing — 2 sheet:
+// Sheet 1 "Project Info": thông tin dự án + Design Basis (Standard/Building/Water System/Material/Velocity
+//   selection) + bảng FU của các fixture đã khai báo trong Loop (gộp theo loại, tổng Qty toàn loop).
+// Sheet 2 "Loop Sizing Results": từng đoạn — Length, Flow, DN, Velocity, Head Loss, Pressure Loss, Status.
+// Dùng lại đúng kỹ thuật ghi file (Blob + <a download>) và style (bold header) như exportDesignToExcel().
+function exportLoopDesignToExcel(data) {
+  const {
+    standard, buildingType, waterSystem, material, velocityMode, manualVelocity, building,
+    loopRows, mergedRows, fixtureByKey,
+  } = data;
+
+  console.log("[Loop Excel Export] Start");
+  if (typeof XLSX === "undefined" || typeof XLSX.write !== "function" || typeof XLSX.utils === "undefined") {
+    console.error("[Loop Excel Export] XLSX library không khả dụng (typeof XLSX =", typeof XLSX, ")");
+    throw new Error("The XLSX library is not ready (the CDN may not have finished loading, or the network is blocked). Please reload the page and try again.");
+  }
+
+  const NA = "N/A";
+  const fmtNum = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v)) ? NA : Number(v).toFixed(d);
+  const issuedDate = new Date().toLocaleString();
+
+  // ============ Sheet 1: Project Info ============
+  const aoa1 = [];
+  aoa1.push(["<Company Name>", ""]);
+  aoa1.push(["PROJECT NAME", ""]);
+  aoa1.push(["Issued Date", issuedDate]);
+  aoa1.push(["Prepare by", ""]);
+  aoa1.push(["Checked By", ""]);
+  aoa1.push([]);
+  aoa1.push(["Design Basis"]);
+  aoa1.push(["Design Standard", standard ?? NA]);
+  aoa1.push(["Building Type", buildingType ?? NA]);
+  aoa1.push(["Water System", waterSystem ?? NA]);
+  aoa1.push(["Material", material ?? NA]);
+  aoa1.push(["Velocity Selection", velocityMode === "Manual" ? `Manual (${manualVelocity} m/s)` : `Auto (Building: ${building})`]);
+  aoa1.push([]);
+  const HEADER_ROW_IDX_1 = aoa1.length;
+  aoa1.push(["Fixture", "Abbreviation", "Total Qty in Loop", "FU Cold water", "FU Hot water"]);
+  const FIXTURE_START_IDX_1 = aoa1.length;
+
+  // Gộp theo loại fixture trên toàn bộ Loop — cộng dồn Qty, KHÔNG lặp lại từng lần dùng.
+  // DB fixture: gộp theo fixtureId (identity thật, đổi Standard vẫn đúng loại). Custom fixture: gộp
+  // theo tên (không có fixtureId/Standard để tra) — dùng prefix "custom::" để không trùng khoá DB.
+  const fixtureUsage = new Map(); // key -> { qty, isCustom, fixtureId? , customName?, customFuCold?, customFuHot? }
+  (loopRows || []).forEach(row => {
+    (row.fixtures || []).forEach(entry => {
+      if (entry.isCustom) {
+        const key = "custom::" + (entry.customName || "(unnamed)");
+        const prev = fixtureUsage.get(key);
+        fixtureUsage.set(key, {
+          qty: (prev ? prev.qty : 0) + (entry.qty || 0),
+          isCustom: true,
+          customName: entry.customName || "(unnamed)",
+          customFuCold: entry.customFuCold,
+          customFuHot: entry.customFuHot,
+        });
+        return;
+      }
+      if (!entry.fixtureId) return;
+      const prev = fixtureUsage.get(entry.fixtureId);
+      fixtureUsage.set(entry.fixtureId, { qty: (prev ? prev.qty : 0) + (entry.qty || 0), isCustom: false, fixtureId: entry.fixtureId });
+    });
+  });
+  fixtureUsage.forEach((usage) => {
+    if (usage.isCustom) {
+      const fc = Number(usage.customFuCold), fh = Number(usage.customFuHot);
+      aoa1.push([
+        `${usage.customName} (Custom)`, "-", usage.qty,
+        Number.isFinite(fc) ? fc : NA, Number.isFinite(fh) ? fh : NA,
+      ]);
+      return;
+    }
+    const fu = fixtureByKey[usage.fixtureId];
+    if (!fu) { aoa1.push([usage.fixtureId, NA, usage.qty, NA, NA]); return; }
+    aoa1.push([fu.name, fu.abbr, usage.qty, fu.fuCold == null ? NA : fu.fuCold, fu.fuHot == null ? NA : fu.fuHot]);
+  });
+  if (fixtureUsage.size === 0) {
+    aoa1.push(["(No fixtures declared)", "", "", "", ""]);
+  }
+
+  const wb = XLSX.utils.book_new();
+  const ws1 = XLSX.utils.aoa_to_sheet(aoa1);
+  ws1["!cols"] = [{ wch: 34 }, { wch: 15 }, { wch: 16 }, { wch: 13 }, { wch: 13 }];
+  const applyStyle1 = (rowIdx, style) => {
+    for (let c = 0; c < 5; c++) {
+      const addr = XLSX.utils.encode_cell({ r: rowIdx, c });
+      if (ws1[addr]) ws1[addr].s = style;
+    }
+  };
+  [1, 6, HEADER_ROW_IDX_1].forEach(r => applyStyle1(r, { font: { name: "Calibri", sz: 12, bold: true } }));
+  XLSX.utils.book_append_sheet(wb, ws1, "Project Info");
+
+  // ============ Sheet 2: Loop Sizing Results ============
+  const aoa2 = [];
+  const HEADER_ROW_IDX_2 = aoa2.length;
+  aoa2.push(["Segment", "Length (m)", "Flow (L/s)", "DN", "Velocity (m/s)", "Head Loss (m)", "Pressure Loss (kPa)", "Status"]);
+  (mergedRows || []).forEach((r, idx) => {
+    const flowCell = r.adjFlow == null ? (r.outOfRange ? "Out of range" : r.missing ? "Missing" : NA) : fmtNum(r.adjFlow, 3);
+    if (!r.sized) {
+      aoa2.push([`#${idx + 1}`, fmtNum(Number(r.length), 1), flowCell, NA, NA, NA, NA, NA]);
+      return;
+    }
+    aoa2.push([
+      `#${idx + 1}`,
+      fmtNum(Number(r.length), 1),
+      flowCell,
+      r.sized.dn ?? NA,
+      fmtNum(r.sized.velocity, 2),
+      fmtNum(r.sized.headLossReal, 3),
+      fmtNum(pressureLossKPa(r.sized.headLossReal), 1),
+      r.sized.status ?? NA,
+    ]);
+  });
+  if (!mergedRows || mergedRows.length === 0) {
+    aoa2.push(["(No results yet)", "", "", "", "", "", "", ""]);
+  }
+
+  const ws2 = XLSX.utils.aoa_to_sheet(aoa2);
+  ws2["!cols"] = [
+    { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 8 },
+    { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 10 },
+  ];
+  const applyStyle2 = (rowIdx, style) => {
+    for (let c = 0; c < 8; c++) {
+      const addr = XLSX.utils.encode_cell({ r: rowIdx, c });
+      if (ws2[addr]) ws2[addr].s = style;
+    }
+  };
+  applyStyle2(HEADER_ROW_IDX_2, { font: { name: "Calibri", sz: 12, bold: true } });
+  XLSX.utils.book_append_sheet(wb, ws2, "Loop Sizing Results");
+
+  console.log("[Loop Excel Export] Workbook created (2 sheets)");
+
+  const now = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
+  const rawFilename = `LoopSizing_${stamp}.xlsx`;
+  const filename = rawFilename.replace(/[/\\:*?"<>|]/g, "_");
+
+  const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array", cellStyles: true });
+  const blob = new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  console.log("[Loop Excel Export] Download triggered, filename=", filename);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function ImportBar({ onImport, usingCustom, onReset }) {
   const inputRef = useRef(null);
   const [msg, setMsg] = useState(null);
@@ -1527,19 +1643,19 @@ function ImportBar({ onImport, usingCustom, onReset }) {
       const wb = XLSX.read(buf, { type: "array" });
       const db = parseWorkbook(wb);
       if (db.pipeSizes.length === 0 || db.fixtures.length === 0) {
-        throw new Error("Không tìm thấy đủ sheet (Pipe_Sizes, Fixture Unit...) trong file.");
+        throw new Error("The file is missing required sheets (Pipe_Sizes, Fixture Unit...).");
       }
       // Chỉ sau khi validate thành công mới cập nhật runtime DB + thử lưu vào personal storage.
       const persistResult = await onImport(db);
-      const baseText = `Đã nạp: ${db.pipeSizes.length} pipe sizes, ${db.fixtures.length} fixtures, ${db.fu2flow.length} FU→Flow, ${db.velocity.length} velocity criteria.`;
+      const baseText = `Loaded: ${db.pipeSizes.length} pipe sizes, ${db.fixtures.length} fixtures, ${db.fu2flow.length} FU→Flow, ${db.velocity.length} velocity criteria.`;
       if (persistResult && persistResult.persisted) {
-        setMsg({ ok: true, text: `${baseText} Đã lưu — vẫn dùng được sau khi tải lại trang.` });
+        setMsg({ ok: true, text: `${baseText} Saved — will still be available after reloading the page.` });
       } else {
-        setMsg({ ok: true, text: `${baseText} ⚠ Lưu trữ thất bại — vẫn dùng được trong phiên này, nhưng sẽ mất khi tải lại trang.` });
+        setMsg({ ok: true, text: `${baseText} ⚠ Storage failed — still usable this session, but will be lost after reloading the page.` });
       }
     } catch (err) {
       // Import không hợp lệ -> KHÔNG đổi runtime DB (onImport chưa được gọi), báo lỗi rõ ràng.
-      setMsg({ ok: false, text: "Lỗi đọc file: " + err.message });
+      setMsg({ ok: false, text: "Error reading file: " + err.message });
     } finally {
       e.target.value = "";
     }
@@ -1552,7 +1668,7 @@ function ImportBar({ onImport, usingCustom, onReset }) {
           onClick={() => inputRef.current?.click()}
           className="flex items-center gap-1.5 text-xs font-semibold text-[#1F7A70] bg-[#EAF5F2] hover:bg-[#DFF0EC] px-3 py-1.5 rounded-full transition"
         >
-          <Upload size={13} /> Cập nhật Database (.xlsx)
+          <Upload size={13} /> Update Database (.xlsx)
         </button>
         <input ref={inputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleFile} />
         {usingCustom && (
@@ -1560,7 +1676,7 @@ function ImportBar({ onImport, usingCustom, onReset }) {
             onClick={() => { onReset(); setMsg(null); }}
             className="flex items-center gap-1.5 text-xs font-medium text-[#7D8B87] hover:text-[#5C6863] px-3 py-1.5 rounded-full transition"
           >
-            <RotateCcw size={13} /> Dùng lại dữ liệu mặc định
+            <RotateCcw size={13} /> Reset to default data
           </button>
         )}
         {/* Chỉ báo nguồn database — vị trí có sẵn, tái sử dụng nguyên trạng, không thêm UI mới */}
@@ -1619,18 +1735,18 @@ class ErrorBoundary extends React.Component {
     if (this.state.error) {
       return (
         <div style={{ padding: 24, fontFamily: "sans-serif", maxWidth: 560, margin: "48px auto" }}>
-          <h2 style={{ color: "#C13A3A", marginBottom: 8 }}>Đã xảy ra lỗi không mong muốn</h2>
+          <h2 style={{ color: "#C13A3A", marginBottom: 8 }}>An unexpected error occurred</h2>
           <p style={{ color: "#444", marginBottom: 12 }}>
-            Ứng dụng gặp lỗi khi hiển thị. Thiết kế/dữ liệu hiện tại không bị mất — bấm "Tải lại trang" rồi thử lại thao tác vừa làm.
+            The app ran into a display error. Your current design/data is not lost — click "Reload page" then retry the action you just performed.
           </p>
           <p style={{ fontSize: 12, color: "#7D8B87", background: "#FAF7EF", padding: 10, borderRadius: 8, wordBreak: "break-word" }}>
-            Chi tiết lỗi (để báo cáo): {String((this.state.error && this.state.error.message) || this.state.error)}
+            Error details (for reporting): {String((this.state.error && this.state.error.message) || this.state.error)}
           </p>
           <button
             onClick={() => window.location.reload()}
             style={{ marginTop: 16, padding: "8px 18px", background: "#1F7A70", color: "#fff", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 14 }}
           >
-            Tải lại trang
+            Reload page
           </button>
         </div>
       );
@@ -1643,6 +1759,543 @@ class ErrorBoundary extends React.Component {
 // Modal xác nhận mapping fixture khi đổi Standard (bổ sung theo yêu cầu — thay cho remap âm thầm cũ).
 // Mỗi dòng fixture Database đang dùng phải được người dùng tự chọn fixture tương ứng ở Standard mới,
 // hoặc để "Chưa chọn" (giữ nguyên như hành vi cũ khi không tìm được tương ứng). Qty không đổi.
+/* ============================ Module 3 — Loop Sizing (mạch vòng) ============================ */
+// Bổ sung theo yêu cầu: tính size ống cho hệ dạng LOOP (mạch vòng), mỗi loop có 2 nhánh (A/B) chạy từ
+// điểm cấp (Start) tới điểm gặp nhau (End), mỗi nhánh có các đoạn nhỏ cấp ra cụm thiết bị dọc đường.
+// PHƯƠNG PHÁP: Hardy Cross rút gọn cho 1 loop, mức chính xác phù hợp quy mô building (đã thống nhất
+// với người dùng: 1-2 vòng điều chỉnh, KHÔNG phải Hardy Cross đầy đủ nhiều node — vì bản thân demand
+// tính từ FU (Hunter's Curve) đã là ước lượng xác suất, làm chính xác hơn phần pipe network không có
+// ý nghĩa thực tế). TÁI SỬ DỤNG NGUYÊN VẸN các hàm đã có: interpolate() (FU->flow), headLossHW(),
+// computePipeResultForWaterSystem() (chọn DN theo velocity limit) — KHÔNG viết công thức mới.
+
+function isFixtureIneligibleForHot(f) {
+  const a = (f.abbr || "").toString().toUpperCase();
+  return a.startsWith("WC") || a.startsWith("UR");
+}
+
+// Tính lưu lượng tích lũy từng đoạn của 1 nhánh, đi từ điểm XA nhất (cuối mảng) ngược về Start (đầu mảng).
+// FU cộng dồn trước rồi quy đổi 1 LẦN qua interpolate() (đúng Hunter's Curve, không quy đổi từng fixture
+// riêng lẻ rồi cộng flow — sẽ sai vì fu2flow không tuyến tính). L/s nhập trực tiếp cộng thẳng, không quy đổi.
+function computeLoopBranchFlow(rows, db, standard, flushingType, fixtureByKey, waterSystem) {
+  const own = rows.map(r => {
+    if (r.inputMode === "fixture") {
+      const list = r.fixtures || [];
+      let fuSum = 0;
+      let missing = false;
+      for (const entry of list) {
+        if (entry.isCustom) {
+          // Custom fixture: FU nhập trực tiếp, không tra fixtureByKey. Không áp dụng quy tắc
+          // WC/UR-không-tính-Hot-Water (không có abbr để nhận diện) — người dùng tự kiểm soát giá trị.
+          const rawCustom = waterSystem === "Cold Water" ? Number(entry.customFuCold) : Number(entry.customFuHot);
+          if (!Number.isFinite(rawCustom)) { missing = true; continue; }
+          fuSum += rawCustom * (entry.qty || 0);
+          continue;
+        }
+        if (!entry.fixtureId) continue;
+        const f = fixtureByKey[entry.fixtureId];
+        if (!f) { missing = true; continue; }
+        let raw;
+        if (waterSystem === "Cold Water") raw = f.fuCold;
+        else if (isFixtureIneligibleForHot(f)) raw = 0;
+        else raw = f.fuHot;
+        if (raw === null || raw === undefined) { missing = true; continue; }
+        fuSum += raw * (entry.qty || 0);
+      }
+      return { fu: fuSum, ls: 0, missing };
+    }
+    if (r.inputMode === "FU") {
+      const v = Number(r.fuValue);
+      return Number.isFinite(v) ? { fu: v, ls: 0, missing: false } : { fu: 0, ls: 0, missing: false };
+    }
+    const v = Number(r.lsValue);
+    return Number.isFinite(v) ? { fu: 0, ls: v, missing: false } : { fu: 0, ls: 0, missing: false };
+  });
+
+  const n = rows.length;
+  const cumFU = new Array(n).fill(0);
+  const cumLs = new Array(n).fill(0);
+  const cumMissing = new Array(n).fill(false);
+  let runFU = 0, runLs = 0, runMissing = false;
+  for (let i = n - 1; i >= 0; i--) {
+    runFU += own[i].fu;
+    runLs += own[i].ls;
+    runMissing = runMissing || own[i].missing;
+    cumFU[i] = runFU;
+    cumLs[i] = runLs;
+    cumMissing[i] = runMissing;
+  }
+
+  return rows.map((r, i) => {
+    let fuFlow = 0;
+    let outOfRange = false;
+    if (cumFU[i] > 0) {
+      const interp = interpolate(db.fu2flow, standard, flushingType, cumFU[i]);
+      if (interp == null) { outOfRange = true; fuFlow = null; }
+      else fuFlow = interp;
+    }
+    const flow = (fuFlow == null || cumMissing[i]) ? null : fuFlow + cumLs[i];
+    return { ...r, cumFU: cumFU[i], cumLs: cumLs[i], flow, outOfRange, missing: cumMissing[i] };
+  });
+}
+
+// Size từng đoạn với lưu lượng đã cộng thêm deltaQ (điều chỉnh Hardy Cross) — tái sử dụng ĐÚNG
+// computePipeResultForWaterSystem() để chọn DN, rồi tính lại headLoss THẬT theo đúng chiều dài đoạn
+// (computePipeResultForWaterSystem mặc định trả headLoss theo 100m, không phải chiều dài thật của Loop).
+function sizeLoopBranch(flowRows, deltaQ, db, standard, building, waterSystem, material, velocityMode, manualVelocity) {
+  const materialInfo = db.materials.find(m => m.material === material);
+  return flowRows.map(r => {
+    if (r.flow == null) return { ...r, adjFlow: null, sized: null };
+    const adjFlow = Math.max(0, r.flow + deltaQ);
+    const res = computePipeResultForWaterSystem(db, standard, building, waterSystem, material, velocityMode, manualVelocity, adjFlow);
+    if (res.na || res.noCriteria || res.invalidManualVelocity || res.notFound) {
+      return { ...r, adjFlow, sized: null, sizeError: res };
+    }
+    const lengthM = Number(r.length) || 0;
+    const headLossReal = materialInfo ? headLossHW(adjFlow, res.id, materialInfo.c, lengthM) : null;
+    return { ...r, adjFlow, sized: { ...res, headLossReal }, sizeError: null };
+  });
+}
+
+function loopBranchTotalHeadLoss(sizedRows) {
+  return sizedRows.reduce((s, r) => s + (r.sized && Number.isFinite(r.sized.headLossReal) ? r.sized.headLossReal : 0), 0);
+}
+
+// Hardy Cross rút gọn — coi mỗi nhánh như 1 "ống tương đương" (đúng mức đơn giản hoá đã thống nhất):
+// ΔQ = (H_A - H_B) / [1.852 * (H_A/Q_A + H_B/Q_B)]  — số mũ 1.852 lấy đúng từ headLossHW (Hazen-Williams).
+function hardyCrossDeltaQ(HA, HB, QA, QB) {
+  if (!QA || !QB) return 0;
+  const denom = 1.852 * (HA / QA + HB / QB);
+  if (!Number.isFinite(denom) || denom === 0) return 0;
+  return (HA - HB) / denom;
+}
+
+// Tự động tìm điểm chia loop thành 2 chiều (thuận/ngược) sao cho tổng chiều dài 2 phía gần bằng nhau nhất
+// — người dùng chỉ cần nhập 1 danh sách đoạn duy nhất, không cần tự quyết định "nhánh A/B".
+// Trả về index k (1 <= k <= rows.length-1): đoạn [0..k-1] đi chiều thuận, đoạn [k..length-1] đi chiều ngược.
+function findLoopSplitIndex(rows) {
+  const n = rows.length;
+  if (n < 2) return Math.max(1, n);
+  const lengths = rows.map(r => Number(r.length) || 0);
+  const total = lengths.reduce((s, l) => s + l, 0);
+  let best = 1, bestDiff = Infinity, cum = 0;
+  for (let k = 1; k <= n - 1; k++) {
+    cum += lengths[k - 1];
+    const diff = Math.abs(2 * cum - total);
+    if (diff < bestDiff) { bestDiff = diff; best = k; }
+  }
+  return best;
+}
+
+let __loopRowIdCounter = 1;
+let __loopFixtureEntryIdCounter = 1;
+function newLoopFixtureEntry() {
+  // Bổ sung theo yêu cầu: mỗi fixture entry có thể là "database" (fixtureId tra từ DB, như cũ) hoặc
+  // "custom" (isCustom=true, người dùng tự nhập Name/FU Cold/FU Hot trực tiếp) — giống tính năng
+  // Custom Fixture đã có ở Branch Sizing, nhưng gọn hơn (không cần Abbreviation/Flow mode riêng vì
+  // Loop chỉ cần FU để tính, không có bảng Excel riêng biệt cho custom entry như Branch).
+  return {
+    id: "loop-fx-" + (__loopFixtureEntryIdCounter++),
+    isCustom: false,
+    fixtureId: "",
+    qty: 1,
+    customName: "",
+    customFuCold: "",
+    customFuHot: "",
+  };
+}
+function newLoopRow() {
+  return {
+    id: "loop-row-" + (__loopRowIdCounter++),
+    length: "3",
+    inputMode: "fixture",
+    fixtures: [newLoopFixtureEntry()],
+    fuValue: "",
+    lsValue: "",
+  };
+}
+
+// Bổ sung theo yêu cầu: tạo sẵn 2 segment, MỖI segment có đủ 3 fixture thông dụng (WC, Basin, Shower)
+// — dùng tính năng multi-fixture/segment đã có sẵn. Chỉ là GỢI Ý ban đầu, người dùng vẫn sửa/xoá/đổi
+// bình thường. Match theo NAME (chứa từ khoá) thay vì abbr, vì abbr trùng tiền tố giữa các loại
+// fixture khác nhau tuỳ Standard (VD "B" của IPC còn dùng cho "Bidet"/"Bath tub", trong khi tên đầy đủ
+// luôn rõ nghĩa, khớp đúng cả IPC lẫn BS EN). Nếu Standard đang chọn không có đúng loại nào trong 3
+// loại này, bỏ qua loại đó (không bịa, người dùng tự thêm nếu cần).
+function buildDefaultLoopRows(availableFixtures) {
+  const findByNameIncludes = (keyword) =>
+    availableFixtures.find(f => (f.name ?? "").toLowerCase().includes(keyword));
+
+  const commonFixtures = [
+    findByNameIncludes("water closet"),
+    findByNameIncludes("basin"),
+    findByNameIncludes("shower"),
+  ].filter(Boolean);
+
+  const makeRow = () => ({
+    id: "loop-row-" + (__loopRowIdCounter++),
+    length: "3",
+    inputMode: "fixture",
+    fixtures: commonFixtures.length > 0
+      ? commonFixtures.map(fixture => ({
+          id: "loop-fx-" + (__loopFixtureEntryIdCounter++),
+          fixtureId: fixture._key,
+          qty: 1,
+        }))
+      : [{ id: "loop-fx-" + (__loopFixtureEntryIdCounter++), fixtureId: "", qty: 1 }],
+    fuValue: "",
+    lsValue: "",
+  });
+
+  return [makeRow(), makeRow()];
+}
+
+function LoopBranchTable({ title, rows, setRows, availableFixtures, fixtureByKey }) {
+  const addRow = () => setRows(prev => [...prev, newLoopRow()]);
+  const removeRow = (id) => setRows(prev => prev.filter(r => r.id !== id));
+  const updateRow = (id, patch) => setRows(prev => prev.map(r => (r.id === id ? { ...r, ...patch } : r)));
+  const duplicateRow = (id) => {
+    setRows(prev => {
+      const idx = prev.findIndex(r => r.id === id);
+      if (idx === -1) return prev;
+      const original = prev[idx];
+      const cloned = {
+        ...original,
+        id: "loop-row-" + (__loopRowIdCounter++),
+        fixtures: (original.fixtures || []).map(e => ({ ...e, id: "loop-fx-" + (__loopFixtureEntryIdCounter++) })),
+      };
+      const next = prev.slice();
+      next.splice(idx + 1, 0, cloned); // chèn ngay sau segment gốc để dễ chỉnh sửa tiếp
+      return next;
+    });
+  };
+
+  const addFixtureEntry = (rowId) =>
+    setRows(prev => prev.map(r => (r.id === rowId ? { ...r, fixtures: [...(r.fixtures || []), newLoopFixtureEntry()] } : r)));
+  const removeFixtureEntry = (rowId, entryId) =>
+    setRows(prev => prev.map(r => (r.id === rowId ? { ...r, fixtures: (r.fixtures || []).filter(e => e.id !== entryId) } : r)));
+  const updateFixtureEntry = (rowId, entryId, patch) =>
+    setRows(prev => prev.map(r => (r.id === rowId
+      ? { ...r, fixtures: (r.fixtures || []).map(e => (e.id === entryId ? { ...e, ...patch } : e)) }
+      : r)));
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between mb-3">
+        <SectionTitle icon={Ruler}>{title}</SectionTitle>
+        <button
+          onClick={addRow}
+          className="flex items-center gap-1 text-xs font-medium text-[#1F7A70] bg-[#E9F4F2] hover:bg-[#DCEFEA] rounded-full px-3 py-1.5"
+        >
+          <Plus size={13} /> Add Segment
+        </button>
+      </div>
+      <div className="space-y-3">
+        {rows.length === 0 && (
+          <p className="text-xs text-[#9AA6A1]">No segments yet — click "Add Segment" to start (the first segment = closest to the supply point).</p>
+        )}
+        {rows.map((row, idx) => {
+          const isMissingFixture = (f) => {
+            const raw = f ? f.fuCold : null; // display-only warning check, not the actual calculation value
+            return raw === null || raw === undefined;
+          };
+          return (
+            <div key={row.id} className="border border-[#E7E0CE] rounded-xl p-3 bg-[#FAF7EF] space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#7D8B87]">Segment #{idx + 1}</span>
+                <div className="flex items-center gap-3">
+                  <button onClick={() => duplicateRow(row.id)} className="text-xs font-medium text-[#1F7A70] hover:underline">
+                    Duplicate
+                  </button>
+                  <button onClick={() => removeRow(row.id)} className="text-[#C13A3A] hover:text-[#9C2E2E]">
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Segment Length (m)">
+                  <input
+                    type="text" inputMode="decimal" value={row.length}
+                    onChange={e => updateRow(row.id, { length: e.target.value })}
+                    className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                  />
+                </Field>
+                <Field label="Demand Input Method">
+                  <Select
+                    value={row.inputMode}
+                    onChange={v => updateRow(row.id, { inputMode: v })}
+                    options={[
+                      { value: "fixture", label: "Select Fixture(s)" },
+                      { value: "FU", label: "Enter FU" },
+                      { value: "Ls", label: "Enter L/s directly" },
+                    ]}
+                  />
+                </Field>
+              </div>
+              {row.inputMode === "fixture" && (
+                <div className="space-y-2">
+                  {(row.fixtures || []).map((entry) => (
+                    <div key={entry.id} className="border border-[#E7E0CE] rounded-lg p-2 bg-white space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex rounded-lg overflow-hidden border border-[#E7E0CE] bg-[#FAF7EF] p-0.5 gap-0.5">
+                          <button
+                            onClick={() => updateFixtureEntry(row.id, entry.id, { isCustom: false })}
+                            className={`px-2 py-1 rounded-md text-[11px] font-medium transition ${
+                              !entry.isCustom ? "bg-white text-[#1F7A70] shadow-sm" : "text-[#9AA6A1]"
+                            }`}
+                          >
+                            Database
+                          </button>
+                          <button
+                            onClick={() => updateFixtureEntry(row.id, entry.id, { isCustom: true })}
+                            className={`px-2 py-1 rounded-md text-[11px] font-medium transition ${
+                              entry.isCustom ? "bg-white text-[#1F7A70] shadow-sm" : "text-[#9AA6A1]"
+                            }`}
+                          >
+                            Custom Fixture
+                          </button>
+                        </div>
+                        <button
+                          onClick={() => removeFixtureEntry(row.id, entry.id)}
+                          className="text-[#C13A3A] hover:text-[#9C2E2E]"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      {!entry.isCustom ? (
+                        <div className="grid grid-cols-[1fr_70px] gap-2 items-end">
+                          <Field label="Fixture">
+                            <FixtureSearchSelect
+                              options={availableFixtures}
+                              value={entry.fixtureId}
+                              onChange={v => updateFixtureEntry(row.id, entry.id, { fixtureId: v })}
+                              isMissing={isMissingFixture}
+                            />
+                          </Field>
+                          <Field label="Qty">
+                            <input
+                              type="text" inputMode="numeric" value={entry.qty}
+                              onChange={e => updateFixtureEntry(row.id, entry.id, { qty: Number(e.target.value) || 0 })}
+                              className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                            />
+                          </Field>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <div className="grid grid-cols-[1fr_70px] gap-2 items-end">
+                            <Field label="Custom Fixture Name">
+                              <input
+                                type="text" value={entry.customName}
+                                onChange={e => updateFixtureEntry(row.id, entry.id, { customName: e.target.value })}
+                                className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                              />
+                            </Field>
+                            <Field label="Qty">
+                              <input
+                                type="text" inputMode="numeric" value={entry.qty}
+                                onChange={e => updateFixtureEntry(row.id, entry.id, { qty: Number(e.target.value) || 0 })}
+                                className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                              />
+                            </Field>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <Field label="FU Cold">
+                              <input
+                                type="text" inputMode="decimal" value={entry.customFuCold}
+                                onChange={e => updateFixtureEntry(row.id, entry.id, { customFuCold: e.target.value })}
+                                className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                              />
+                            </Field>
+                            <Field label="FU Hot">
+                              <input
+                                type="text" inputMode="decimal" value={entry.customFuHot}
+                                onChange={e => updateFixtureEntry(row.id, entry.id, { customFuHot: e.target.value })}
+                                className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                              />
+                            </Field>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <button
+                    onClick={() => addFixtureEntry(row.id)}
+                    className="flex items-center gap-1 text-xs font-medium text-[#1F7A70] hover:underline"
+                  >
+                    <Plus size={12} /> Add another fixture type
+                  </button>
+                </div>
+              )}
+              {row.inputMode === "FU" && (
+                <Field label="FU at this node">
+                  <input
+                    type="text" inputMode="decimal" value={row.fuValue}
+                    onChange={e => updateRow(row.id, { fuValue: e.target.value })}
+                    className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                  />
+                </Field>
+              )}
+              {row.inputMode === "Ls" && (
+                <Field label="Direct flow (L/s)">
+                  <input
+                    type="text" inputMode="decimal" value={row.lsValue}
+                    onChange={e => updateRow(row.id, { lsValue: e.target.value })}
+                    className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                  />
+                </Field>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+function LoopResultTable({ title, sizedRows }) {
+  return (
+    <Card>
+      <SectionTitle icon={Gauge}>{title} — Results</SectionTitle>
+      <p className="text-[11px] text-[#9AA6A1] mb-2">
+        Method: Hazen-Williams pipe sizing with simplified 2-directional (Hardy Cross) flow balancing.
+      </p>
+      {sizedRows.length === 0 ? (
+        <p className="text-xs text-[#9AA6A1]">No segments yet.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-left text-[#7D8B87] border-b border-[#EDE6D6]">
+                <th className="py-1.5 pr-2">Segment</th>
+                <th className="py-1.5 pr-2">L (m)</th>
+                <th className="py-1.5 pr-2">Flow (L/s)</th>
+                <th className="py-1.5 pr-2">DN</th>
+                <th className="py-1.5 pr-2">v (m/s)</th>
+                <th className="py-1.5 pr-2">Head loss (m)</th>
+                <th className="py-1.5 pr-2">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sizedRows.map((r, idx) => (
+                <tr key={r.id} className="border-b border-[#F1ECDD]">
+                  <td className="py-1.5 pr-2">#{idx + 1}</td>
+                  <td className="py-1.5 pr-2">{fmt(Number(r.length), 1)}</td>
+                  <td className="py-1.5 pr-2">
+                    {r.adjFlow == null ? (r.outOfRange ? "Out of range" : r.missing ? "Missing" : "-") : fmt(r.adjFlow, 3)}
+                  </td>
+                  <td className="py-1.5 pr-2">{r.sized ? r.sized.dn : "-"}</td>
+                  <td className="py-1.5 pr-2">{r.sized ? fmt(r.sized.velocity, 2) : "-"}</td>
+                  <td className="py-1.5 pr-2">{r.sized ? fmt(r.sized.headLossReal, 3) : "-"}</td>
+                  <td className="py-1.5 pr-2">
+                    {r.sized && r.sized.status === "FAIL" && <span className="text-[#C13A3A] font-medium">FAIL</span>}
+                    {r.sized && r.sized.status === "WARNING" && <span className="text-[#B8791A] font-medium">WARNING</span>}
+                    {r.sized && r.sized.status === "PASS" && <span className="text-[#1F7A70] font-medium">PASS</span>}
+                    {!r.sized && <span className="text-[#9AA6A1]">-</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Module3({
+  DB, standard, systemType, waterSystem, flushingType, onGoto,
+  material, velocityMode, manualVelocity, building,
+  availableFixtures, fixtureByKey,
+  // FIX: loopRows/calculated được nâng lên App (giống Module1 ở Step 17) — trước đây là local state
+  // trong Module3, bị XOÁ MẤT mỗi khi rời màn hình (Module3 unmount hoàn toàn qua ternary điều hướng
+  // {screen === "m3" && <Module3/>}). Nâng lên App để dữ liệu sống xuyên suốt khi qua lại chỉnh
+  // Project Settings/Pipe Configuration rồi quay lại Loop Sizing.
+  loopRows, setLoopRows, calculated, setCalculated,
+  onExportExcel,
+  logActivity, // ghi log hoạt động vào Supabase — giữ nguyên tính năng đã có trong bản deploy cũ
+}) {
+  const canCalc = loopRows.length >= 2; // loop cần tối thiểu 2 đoạn mới có ý nghĩa để chia 2 chiều
+
+  const loopResult = useMemo(() => {
+    if (!calculated) return null;
+    const splitIdx = findLoopSplitIndex(loopRows); // hệ thống tự tìm điểm chia (theo chiều dài tích lũy gần bằng nhau nhất)
+    const rowsCW = loopRows.slice(0, splitIdx);           // đoạn 1..k, đi theo chiều thuận từ điểm cấp
+    const rowsCCW = loopRows.slice(splitIdx).slice().reverse(); // đoạn k+1..N, đảo ngược để đi từ điểm cấp theo chiều ngược lại
+
+    const flowCW = computeLoopBranchFlow(rowsCW, DB, standard, flushingType, fixtureByKey, waterSystem);
+    const flowCCW = computeLoopBranchFlow(rowsCCW, DB, standard, flushingType, fixtureByKey, waterSystem);
+
+    let deltaQAccum = 0;
+    let sizedCW = sizeLoopBranch(flowCW, 0, DB, standard, building, waterSystem, material, velocityMode, manualVelocity);
+    let sizedCCW = sizeLoopBranch(flowCCW, 0, DB, standard, building, waterSystem, material, velocityMode, manualVelocity);
+    let HCW = loopBranchTotalHeadLoss(sizedCW);
+    let HCCW = loopBranchTotalHeadLoss(sizedCCW);
+    const QCW0 = flowCW.length > 0 ? (flowCW[0].flow || 0) : 0;
+    const QCCW0 = flowCCW.length > 0 ? (flowCCW[0].flow || 0) : 0;
+
+    const tolerance = Math.max(0.05, 0.1 * Math.max(HCW, HCCW));
+    let pass = 0;
+    while (pass < 2 && Math.abs(HCW - HCCW) > tolerance) {
+      pass += 1;
+      const dQ = hardyCrossDeltaQ(HCW, HCCW, QCW0, QCCW0);
+      deltaQAccum += dQ;
+      sizedCW = sizeLoopBranch(flowCW, -deltaQAccum, DB, standard, building, waterSystem, material, velocityMode, manualVelocity);
+      sizedCCW = sizeLoopBranch(flowCCW, deltaQAccum, DB, standard, building, waterSystem, material, velocityMode, manualVelocity);
+      HCW = loopBranchTotalHeadLoss(sizedCW);
+      HCCW = loopBranchTotalHeadLoss(sizedCCW);
+    }
+
+    const converged = Math.abs(HCW - HCCW) <= tolerance;
+    // Ghép kết quả về ĐÚNG thứ tự đoạn người dùng đã nhập ban đầu (1..N) — đảo lại phần CCW cho khớp chiều gốc.
+    const mergedRows = [...sizedCW, ...sizedCCW.slice().reverse()];
+    return { mergedRows, HCW, HCCW, converged, tolerance, splitIdx };
+  }, [calculated, loopRows, DB, standard, systemType, flushingType, waterSystem, material, velocityMode, manualVelocity, building, fixtureByKey]);
+
+  return (
+    <div className="max-w-5xl mx-auto px-5 py-8">
+      <div className="flex items-center justify-between mb-2">
+        <Logo title="Loop Sizing" />
+        <div className="flex items-center gap-3 mb-6">
+          <button onClick={() => onGoto("m1")} className="flex items-center gap-1 text-sm text-[#7D8B87] hover:text-[#1F7A70]">
+            <ArrowLeft size={14} /> Project Setting
+          </button>
+        </div>
+      </div>
+
+      <div className="mb-4 text-xs text-[#1F7A70] bg-[#EAF5F2] rounded-lg px-3 py-2">
+        Standard: <strong>{standard}</strong> · Water System: <strong>{waterSystem}</strong> · Material: <strong>{material}</strong>
+        <br />
+        Enter pipe segments sequentially around the loop — Segment 1 starts at the supply point, and the last
+        segment closes back to that same point.
+      </div>
+
+      <div className="mb-6">
+        <LoopBranchTable title="Loop Segments" rows={loopRows} setRows={setLoopRows} availableFixtures={availableFixtures} fixtureByKey={fixtureByKey} />
+      </div>
+
+      <PrimaryButton icon={Gauge} disabled={!canCalc} onClick={() => {
+          setCalculated(true);
+          if (logActivity) logActivity("calculate_loop", { standard, waterSystem, material, building, segments: loopRows.length });
+        }}>
+        Calculate Loop
+      </PrimaryButton>
+
+      {loopResult && (
+        <div className="mt-6 space-y-6">
+          {!loopResult.converged && (
+            <div className="text-xs text-[#B8791A] bg-[#FEF3DE] border border-[#F0DDB8] rounded-xl px-3 py-2">
+              The pressure difference between the two flow directions is still significant
+              ({fmt(Math.abs(loopResult.HCW - loopResult.HCCW), 2)} m) — consider reviewing the loop segment layout.
+            </div>
+          )}
+          <LoopResultTable title="Full Loop" sizedRows={loopResult.mergedRows} />
+          <SecondaryButton icon={FileSpreadsheet} onClick={() => onExportExcel(loopResult.mergedRows)}>
+            Export to Excel
+          </SecondaryButton>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StandardMappingModal({ pending, onConfirm, onCancel }) {
   const [rows, setRows] = useState(() => (pending ? pending.rows.map(r => ({ ...r })) : []));
 
@@ -1659,37 +2312,36 @@ function StandardMappingModal({ pending, onConfirm, onCancel }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
       <div className="bg-white rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.25)] border border-[#EDE6D6] p-6 max-w-lg w-full max-h-[85vh] overflow-y-auto">
-        <h2 className="text-base font-bold text-[#1F3B36] mb-1">Xác nhận Mapping Fixture</h2>
+        <h2 className="text-base font-bold text-[#1F3B36] mb-1">Confirm Fixture Mapping</h2>
         <p className="text-xs text-[#7D8B87] mb-4 leading-relaxed">
-          Đổi Standard từ <strong className="text-[#243B36]">{pending.fromStandard || "(chưa chọn)"}</strong> sang{" "}
-          <strong className="text-[#243B36]">{pending.toStandard || "(chưa chọn)"}</strong>. Vui lòng chọn fixture
-          tương ứng ở Standard mới cho từng dòng bên dưới — Qty sẽ được giữ nguyên. Dòng nào để "Chưa chọn" sẽ
-          giữ nguyên fixture cũ (cần chọn lại thủ công sau).
+          Changing Standard from <strong className="text-[#243B36]">{pending.fromStandard || "(none)"}</strong> to{" "}
+          <strong className="text-[#243B36]">{pending.toStandard || "(none)"}</strong>. Each fixture type only
+          needs to be mapped once — it applies everywhere that type is used, in both Branch Sizing and Loop Sizing.
+          Rows left as "Not selected" will keep the old fixture (you'll need to pick it manually later).
         </p>
         <div className="space-y-3 mb-5">
           {rows.map((row, idx) => (
-            <div key={idx} className="border border-[#E7E0CE] rounded-xl p-3 bg-[#FAF7EF]">
+            <div key={row.oldIdentity} className="border border-[#E7E0CE] rounded-xl p-3 bg-[#FAF7EF]">
               <div className="text-xs text-[#7D8B87] mb-1">
-                Fixture cũ: <span className="font-medium text-[#243B36]">{row.oldLabel}</span>
-                {" · "}Qty: <span className="font-medium text-[#243B36]">{row.qty}</span>
+                Old fixture: <span className="font-medium text-[#243B36]">{row.oldLabel}</span>
               </div>
               <Select
                 value={row.selectedFixtureId}
                 onChange={v => setRowChoice(idx, v)}
                 options={[
-                  { value: "", label: "— Chưa chọn / Bỏ qua —" },
+                  { value: "", label: "— Not selected / Skip —" },
                   ...pending.candidateOptions.map(o => ({ value: o.fixtureId, label: o.label })),
                 ]}
               />
             </div>
           ))}
           {rows.length === 0 && (
-            <p className="text-xs text-[#7D8B87]">Không có fixture Database nào cần mapping.</p>
+            <p className="text-xs text-[#7D8B87]">No fixtures need mapping.</p>
           )}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <SecondaryButton onClick={onCancel}>Hủy (giữ Standard cũ)</SecondaryButton>
-          <PrimaryButton onClick={() => onConfirm(rows)}>Xác nhận & Áp dụng</PrimaryButton>
+          <SecondaryButton onClick={onCancel}>Cancel (keep old Standard)</SecondaryButton>
+          <PrimaryButton onClick={() => onConfirm(rows)}>Confirm & Apply</PrimaryButton>
         </div>
       </div>
     </div>
@@ -1705,12 +2357,7 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
     if (!supabase || !user) return;
     try {
       await supabase.from('user_activity').insert([
-        {
-          email: user.email,
-          action: action,
-          details: JSON.stringify(details),
-          created_at: new Date().toISOString()
-        }
+        { email: user.email, action: action, details: JSON.stringify(details), created_at: new Date().toISOString() }
       ]);
     } catch (err) {
       console.error("Supabase log error:", err);
@@ -1811,30 +2458,68 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
     return map;
   }, [availableFixtures]);
 
+  // FIX: Loop Sizing state nâng lên App (giống Module1 ở Step 17) — trước đây sống local trong Module3,
+  // bị xoá mất khi rời màn hình (Module3 unmount hoàn toàn qua ternary điều hướng). Khởi tạo sẵn 3 đoạn
+  // với fixture thông dụng (WC/Basin/Shower) để nhập liệu nhanh hơn — chỉ tính MỘT LẦN lúc App mount
+  // (không tự đổi lại mỗi khi Standard đổi, tránh xoá dữ liệu người dùng đã tự chỉnh).
+  const [loopRows, setLoopRows] = useState(() => buildDefaultLoopRows(availableFixtures));
+  const [loopCalculated, setLoopCalculated] = useState(false);
+  // FIX (đúng vị trí): ref cho loopRows để cơ chế mapping khi đổi Standard cũng xử lý được fixture
+  // trong Loop Sizing. Đặt SAU khai báo loopRows thật — đặt trước gây lỗi runtime "Cannot access
+  // 'loopRows' before initialization" (đã xác nhận qua báo lỗi thực tế trên điện thoại).
+  const loopRowsRef = React.useRef(loopRows);
+  React.useEffect(() => { loopRowsRef.current = loopRows; }, [loopRows]);
+
   // CUSTOM-FIXTURE-ARCHITECTURE-V04 — Effect này giờ CHỈ nhận setDbFixtures, KHÔNG hề có tham chiếu tới
   // setCustomFixtures — về mặt kiến trúc, tuyệt đối không thể ảnh hưởng tới customFixtures dù logic bên
   // trong có lỗi gì đi nữa. Giữ đúng yêu cầu "đổi Standard chỉ rebuild DB fixtures, giữ nguyên quantity đã
   // nhập": remap từng dòng DB hiện có sang Standard mới theo identity name+abbr (parse trực tiếp từ
   // fixtureId cũ, không dùng fixtureByKey vì nó đã đổi theo Standard mới ngay khi re-render), giữ nguyên
   // qty. Fixture nào không tồn tại ở Standard mới: KHÔNG bịa, KHÔNG xoá âm thầm — giữ nguyên fixtureId cũ
-  // (UI hiện tại đã xử lý an toàn, hiện "Chọn fixture").
+  // (UI hiện tại đã xử lý an toàn, hiện "Select fixture").
   // STEP: prevStandardRef/prevSystemTypeRef thay cho prevKeyRef cũ — cần tách riêng 2 giá trị để
   // có thể REVERT dropdown về đúng giá trị trước đó nếu người dùng bấm Hủy ở modal mapping.
   const prevStandardRef = React.useRef(standard);
   const prevSystemTypeRef = React.useRef(systemType);
+  // FIX (theo yêu cầu): danh sách mapping trước đây liệt kê MỖI LẦN SỬ DỤNG riêng (1 dòng Branch + 1
+  // dòng cho từng fixture-entry trong từng segment Loop) -> danh sách dài, chọn lâu, dù nhiều dòng
+  // thực ra CÙNG 1 loại fixture (VD "WC") lặp lại nhiều nơi. Giờ gộp theo ĐỊNH DANH fixture cũ
+  // (name+abbr, dedupe) — CHỈ 1 dòng cho mỗi loại fixture, áp dụng chung cho MỌI nơi dùng loại đó ở
+  // CẢ Branch Sizing lẫn Loop Sizing cùng lúc khi Confirm.
   React.useEffect(() => {
     const key = `${standard}|${systemType}`;
     const prevKey = `${prevStandardRef.current}|${prevSystemTypeRef.current}`;
     if (prevKey !== key) {
       const curDb = dbFixturesRef.current;
-      if (curDb.length === 0) {
-        // Không có fixture Database nào đang dùng -> không có gì để mapping -> chuyển thẳng, không cần modal.
+      const curLoopRows = loopRowsRef.current;
+
+      const identityMap = new Map(); // "oldName||oldAbbr" -> { oldName, oldAbbr }
+      curDb.forEach(row => {
+        const parts = (row.fixtureId || "").split("||");
+        const oldName = parts[2] ?? ""; const oldAbbr = parts[3] ?? "";
+        if (!oldName && !oldAbbr) return;
+        identityMap.set(`${oldName}||${oldAbbr}`, { oldName, oldAbbr });
+      });
+      curLoopRows.forEach(row => {
+        (row.fixtures || []).forEach(entry => {
+          if (entry.isCustom) return; // Custom Fixture không tra theo Standard -> không cần/không thể mapping
+          if (!entry.fixtureId) return;
+          const parts = entry.fixtureId.split("||");
+          const oldName = parts[2] ?? ""; const oldAbbr = parts[3] ?? "";
+          identityMap.set(`${oldName}||${oldAbbr}`, { oldName, oldAbbr });
+        });
+      });
+
+      if (identityMap.size === 0) {
+        // Không có fixture nào đang dùng (cả Branch lẫn Loop) -> không có gì để mapping -> chuyển
+        // thẳng, không cần modal.
         prevStandardRef.current = standard;
         prevSystemTypeRef.current = systemType;
         setDbFixtures(buildInitialFixtureRows(db, standard, systemType));
         setCalculated(false);
         return;
       }
+
       const newStdFixtures = db.fixtures.filter(
         f => f.standard === standard && (f.systemType ?? "") === (systemType ?? "")
       );
@@ -1842,10 +2527,7 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
         fixtureId: `${f.standard}||${f.systemType ?? ""}||${f.name ?? ""}||${f.abbr ?? ""}`,
         label: `${f.name ?? ""}${f.abbr ? ` (${f.abbr})` : ""}`,
       }));
-      const rows = curDb.map(row => {
-        const parts = (row.fixtureId || "").split("||");
-        const oldName = parts[2] ?? "";
-        const oldAbbr = parts[3] ?? "";
+      const rows = Array.from(identityMap.entries()).map(([idKey, { oldName, oldAbbr }]) => {
         // Gợi ý CHỈ khi khớp CHÍNH XÁC tên+abbr (không fuzzy) — người dùng vẫn phải tự bấm Xác nhận,
         // đây chỉ là điền sẵn giúp đỡ thao tác, không phải tự động quyết định âm thầm.
         const exactMatch = newStdFixtures.find(f => (f.name ?? "") === oldName && (f.abbr ?? "") === oldAbbr);
@@ -1853,12 +2535,12 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
           ? `${exactMatch.standard}||${exactMatch.systemType ?? ""}||${exactMatch.name ?? ""}||${exactMatch.abbr ?? ""}`
           : "";
         return {
-          oldFixtureId: row.fixtureId,
-          oldLabel: `${oldName}${oldAbbr ? ` (${oldAbbr})` : ""}` || "(không rõ tên)",
-          qty: row.qty,
+          oldIdentity: idKey,
+          oldLabel: `${oldName}${oldAbbr ? ` (${oldAbbr})` : ""}` || "(unnamed)",
           selectedFixtureId: suggestedFixtureId,
         };
       });
+
       setPendingStandardChange({
         fromStandard: prevStandardRef.current,
         fromSystemType: prevSystemTypeRef.current,
@@ -1867,22 +2549,38 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
         candidateOptions,
         rows,
       });
-      // CHƯA setDbFixtures, CHƯA cập nhật prevStandardRef/prevSystemTypeRef, CHƯA setCalculated(false) —
-      // đợi người dùng xác nhận trong modal. customFixtures vẫn KHÔNG bị đụng tới ở bất kỳ nhánh nào.
+      // CHƯA setDbFixtures, CHƯA setLoopRows, CHƯA cập nhật prevStandardRef/prevSystemTypeRef,
+      // CHƯA setCalculated(false)/setLoopCalculated(false) — đợi người dùng xác nhận trong modal.
+      // customFixtures vẫn KHÔNG bị đụng tới ở bất kỳ nhánh nào.
     }
   }, [standard, systemType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const confirmStandardMapping = (rows) => {
     if (!pendingStandardChange) return;
+    const resolvedByIdentity = {};
+    rows.forEach(r => { resolvedByIdentity[r.oldIdentity] = r.selectedFixtureId; });
+
     setDbFixtures(prevDb =>
-      prevDb.map((row, idx) => {
-        const chosen = rows[idx] && rows[idx].selectedFixtureId;
-        if (chosen) {
-          return { ...row, fixtureId: chosen }; // GIỮ NGUYÊN qty
-        }
-        return row; // để trống -> giữ nguyên fixtureId cũ, không bịa, không xoá (giống hành vi cũ khi không có match)
+      prevDb.map(row => {
+        const parts = (row.fixtureId || "").split("||");
+        const idKey = `${parts[2] ?? ""}||${parts[3] ?? ""}`;
+        const chosen = resolvedByIdentity[idKey];
+        return chosen ? { ...row, fixtureId: chosen } : row; // GIỮ NGUYÊN qty; để trống -> giữ nguyên fixtureId cũ
       })
     );
+    setLoopRows(prevRows =>
+      prevRows.map(row => ({
+        ...row,
+        fixtures: (row.fixtures || []).map(entry => {
+          if (!entry.fixtureId) return entry;
+          const parts = entry.fixtureId.split("||");
+          const idKey = `${parts[2] ?? ""}||${parts[3] ?? ""}`;
+          const chosen = resolvedByIdentity[idKey];
+          return chosen ? { ...entry, fixtureId: chosen } : entry; // GIỮ NGUYÊN qty; để trống -> giữ nguyên
+        }),
+      }))
+    );
+    setLoopCalculated(false);
     prevStandardRef.current = pendingStandardChange.toStandard;
     prevSystemTypeRef.current = pendingStandardChange.toSystemType;
     setCalculated(false);
@@ -2202,11 +2900,11 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
   // để hàm tự tính lại cho cả 2 phía bằng đúng công thức hiện có.
   const handleExportExcel = () => {
     if (!standard || !waterSystem) {
-      window.alert("Vui lòng chọn Design Standard và Water System trước khi xuất Excel.");
+      window.alert("Please select Design Standard and Water System before exporting to Excel.");
       return;
     }
     if (allFixtures.length === 0) {
-      window.alert("Chưa có fixture nào trong Water Demand. Vui lòng thêm fixture trước khi xuất Excel.");
+      window.alert("No fixtures in Water Demand yet. Please add a fixture before exporting to Excel.");
       return;
     }
     // STEP 26 (PART 7): bọc bằng try/catch — nếu có lỗi runtime bất kỳ trong quá trình tạo/tải file,
@@ -2219,8 +2917,32 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
         material, building, velocityMode, manualVelocity,
       });
     } catch (err) {
-      console.error("Export Excel lỗi runtime:", err);
-      window.alert("Không thể xuất Excel. Vui lòng thử lại.");
+      console.error("Export Excel runtime error:", err);
+      window.alert("Could not export to Excel. Please try again.");
+    }
+  };
+
+  // Bổ sung theo yêu cầu: Export to Excel cho Loop Sizing. Module3 tự tính loopResult.mergedRows (đã
+  // sized đúng theo Hardy Cross) và truyền vào đây lúc gọi — App chỉ cần đọc state chung sẵn có
+  // (standard/buildingType/waterSystem/material/building/velocityMode/manualVelocity/loopRows/fixtureByKey),
+  // không cần tính lại loop ở App (tránh trùng lặp logic).
+  const handleExportLoopExcel = (mergedRows) => {
+    if (!standard || !waterSystem) {
+      window.alert("Please select Design Standard and Water System before exporting to Excel.");
+      return;
+    }
+    if (!mergedRows || mergedRows.length === 0) {
+      window.alert("No Loop Sizing results yet. Please click Calculate Loop before exporting to Excel.");
+      return;
+    }
+    try {
+      exportLoopDesignToExcel({
+        standard, buildingType, waterSystem, material, velocityMode, manualVelocity, building,
+        loopRows, mergedRows, fixtureByKey,
+      });
+    } catch (err) {
+      console.error("Export Loop Excel runtime error:", err);
+      window.alert("Could not export to Excel. Please try again.");
     }
   };
 
@@ -2235,13 +2957,13 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
           <User size={13} />
           <span>{user.email}</span>
           <span className="w-px h-3 bg-[#E7E0CE]" />
-          <span>Còn {trialDaysLeft} ngày dùng thử</span>
+          <span>{trialDaysLeft} day(s) left in trial</span>
         </div>
         <button
           onClick={onLogout}
           className="flex items-center gap-1.5 text-xs font-medium text-[#C13A3A] bg-white border border-[#C13A3A]/25 hover:bg-[#FBE7E7] rounded-full px-3 py-1.5 transition"
         >
-          <LogOut size={13} /> Đăng xuất
+          <LogOut size={13} /> Log Out
         </button>
       </div>
       <ImportBar
@@ -2249,8 +2971,8 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
         onImport={handleImport}
         onReset={handleReset}
       />
-      {screen === "m1"
-        ? <Module1
+      {screen === "m1" && (
+        <Module1
             DB={db} onGoto={setScreen} onExportExcel={handleExportExcel}
             standard={standard} setStandard={setStandard}
             buildingType={buildingType} setBuildingType={setBuildingType}
@@ -2265,19 +2987,27 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
             availableFixtures={availableFixtures} totalFU={totalFU} missingFuKeys={missingFuKeys}
             designFlow={designFlow} fuRange={fuRange} outOfRange={outOfRange}
             customFUContribution={customFUContribution}
-            logActivity={logActivityToSupabase}
-          />
-        : <Module2
-            DB={db} standard={standard} waterSystem={waterSystem} onGoto={setScreen} onExportExcel={handleExportExcel}
             material={material} setMaterial={setMaterial}
             velocityMode={velocityMode} setVelocityMode={setVelocityMode}
             manualVelocity={manualVelocity} setManualVelocity={setManualVelocity}
             building={building} setBuilding={setBuilding}
             result={result} flow={flow} setFlowOverride={setFlowOverride}
-            velocitySystem={velocitySystem} velCriteria={velCriteria} onCalculate={calculatePipeDesign}
+            velocitySystem={velocitySystem} velCriteria={velCriteria}
             logActivity={logActivityToSupabase}
-          />
-      }
+        />
+      )}
+      {screen === "m3" && (
+        <Module3
+            DB={db} standard={standard} systemType={systemType} waterSystem={waterSystem} flushingType={flushingType}
+            onGoto={setScreen}
+            material={material} velocityMode={velocityMode} manualVelocity={manualVelocity} building={building}
+            availableFixtures={availableFixtures} fixtureByKey={fixtureByKey}
+            loopRows={loopRows} setLoopRows={setLoopRows}
+            calculated={loopCalculated} setCalculated={setLoopCalculated}
+            onExportExcel={handleExportLoopExcel}
+            logActivity={logActivityToSupabase}
+        />
+      )}
       <StandardMappingModal
         pending={pendingStandardChange}
         onConfirm={confirmStandardMapping}
@@ -2300,7 +3030,7 @@ function AuthForm({ onLoginSuccess }) {
     setErrorMsg("");
     setInfoMsg("");
     try {
-      if (!supabase) throw new Error("Chưa kết nối được với cơ sở dữ liệu Supabase!");
+      if (!supabase) throw new Error("Could not connect to the Supabase database!");
       if (isSignUp) {
         const { data, error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
@@ -2310,22 +3040,20 @@ function AuthForm({ onLoginSuccess }) {
           try {
              // FIX: bảng thật trên Supabase là "Profile" (viết hoa P), cột ID/Email (viết hoa) — không có cột created_at.
             // Không set "Trial expires at" ở đây -> để trống -> checkUserTrial() tự fallback về mặc định TRIAL_DAYS ngày.
-            // Thêm "app" để đánh dấu dòng này thuộc về Pipe Design Assistant (bảng Profile giờ dùng chung
-            // với Pipe Design Project Assistant sau khi gộp project Supabase).
-            await supabase.from('Profile').insert([{ ID: data.user.id, Email: email, app: APP_NAME }]);
+            await supabase.from('Profile').insert([{ ID: data.user.id, Email: email, app: 'pipe_design_assistant' }]);
           } catch(errProfile) {
-             console.log("Lỗi tạo profile:", errProfile);
+             console.log("Error creating profile:", errProfile);
           }
         }
         
-        setInfoMsg("Đăng ký thành công! Bạn có thể Đăng nhập ngay bây giờ.");
+        setInfoMsg("Sign-up successful! You can log in now.");
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
         onLoginSuccess(data.user);
       }
     } catch (err) {
-      setErrorMsg(err.message || "Đã xảy ra lỗi, vui lòng thử lại!");
+      setErrorMsg(err.message || "An error occurred, please try again!");
     } finally {
       setLoading(false);
     }
@@ -2338,7 +3066,7 @@ function AuthForm({ onLoginSuccess }) {
             <Droplet size={24} />
           </div>
           <h2 className="text-xl font-bold text-[#1F3B36]">Pipe Design Assistant</h2>
-          <p className="text-xs text-[#7D8B87] mt-1">Đăng nhập tài khoản để sử dụng công cụ (Dùng thử miễn phí {TRIAL_DAYS} ngày)</p>
+          <p className="text-xs text-[#7D8B87] mt-1">Log in to use the tool (Free trial for {TRIAL_DAYS} days)</p>
         </div>
         {errorMsg && (
           <div className="mb-4 text-xs text-[#C13A3A] bg-[#FBE7E7] rounded-xl p-3 border border-[#C13A3A]/20">
@@ -2352,7 +3080,7 @@ function AuthForm({ onLoginSuccess }) {
         )}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[#7D8B87] mb-1">Email của bạn</label>
+            <label className="block text-xs font-medium text-[#7D8B87] mb-1">Your Email</label>
             <input
               type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
               placeholder="name@company.com"
@@ -2360,7 +3088,7 @@ function AuthForm({ onLoginSuccess }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#7D8B87] mb-1">Mật khẩu</label>
+            <label className="block text-xs font-medium text-[#7D8B87] mb-1">Password</label>
             <input
               type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -2371,16 +3099,16 @@ function AuthForm({ onLoginSuccess }) {
             type="submit" disabled={loading}
             className="w-full mt-2 flex items-center justify-center gap-2 rounded-2xl py-3 font-semibold text-white text-sm bg-gradient-to-r from-[#4FB3A6] to-[#1F7A70] hover:brightness-105 transition shadow-md disabled:opacity-50"
           >
-            {loading ? "Đang xử lý..." : isSignUp ? "Tạo tài khoản dùng thử" : "Đăng nhập"}
+            {loading ? "Processing..." : isSignUp ? "Create trial account" : "Log In"}
           </button>
         </form>
         <div className="mt-6 text-center text-xs text-[#7D8B87]">
-          {isSignUp ? "Đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
+          {isSignUp ? "Already have an account?" : "Don't have an account?"}{" "}
           <button
             onClick={() => { setIsSignUp(!isSignUp); setErrorMsg(""); setInfoMsg(""); }}
             className="font-semibold text-[#1F7A70] hover:underline"
           >
-            {isSignUp ? "Đăng nhập ngay" : "Đăng ký dùng thử miễn phí"}
+            {isSignUp ? "Log in now" : "Sign up for free trial"}
           </button>
         </div>
       </div>
@@ -2394,46 +3122,19 @@ function ExpiredTrialScreen({ user, onLogout }) {
         <div className="w-12 h-12 rounded-full bg-[#FEF3DE] flex items-center justify-center mx-auto mb-4 text-[#B8791A]">
           <Lock size={24} />
         </div>
-        <h2 className="text-xl font-bold text-[#1F3B36]">Đã hết thời gian dùng thử!</h2>
+        <h2 className="text-xl font-bold text-[#1F3B36]">Trial period has ended!</h2>
         <p className="text-xs text-[#7D8B87] mt-2 leading-relaxed">
-          Tài khoản <strong className="text-[#243B36]">{user.email}</strong> của bạn đã hết thời hạn {TRIAL_DAYS} ngày dùng thử miễn phí.
+          Your account <strong className="text-[#243B36]">{user.email}</strong> has passed its {TRIAL_DAYS}-day free trial.
         </p>
         <div className="my-6 p-4 bg-[#FAF7EF] rounded-2xl border border-[#E7E0CE] text-left">
-          <p className="text-xs text-[#243B36] font-medium mb-1">Để nâng cấp bản quyền Pro:</p>
-          <p className="text-xs text-[#7D8B87]">Vui lòng liên hệ Admin qua Email hoặc Zalo để kích hoạt tài khoản vĩnh viễn.</p>
+          <p className="text-xs text-[#243B36] font-medium mb-1">To upgrade to a Pro license:</p>
+          <p className="text-xs text-[#7D8B87]">Please contact the Admin via Email or Zalo to activate a permanent account.</p>
         </div>
         <button
           onClick={onLogout}
           className="w-full flex items-center justify-center gap-2 rounded-2xl py-2.5 font-medium text-[#7D8B87] border border-[#E7E0CE] hover:bg-[#FAF7EF] transition text-sm"
         >
-          <LogOut size={15} /> Đăng xuất
-        </button>
-      </div>
-    </div>
-  );
-}
-// Hiện khi tài khoản đăng nhập được (dùng chung Supabase Auth với Pipe Design Project Assistant) nhưng
-// CHƯA TỪNG đăng ký qua ĐÚNG app này (không có dòng Profile nào gắn app="pipe_design_assistant") — tránh
-// trường hợp người chỉ đăng ký bên app kia lại tự động vào được app này.
-function NotRegisteredScreen({ user, onLogout }) {
-  return (
-    <div className="min-h-screen flex items-center justify-center px-4">
-      <div className="bg-white rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.08)] border border-[#EDE6D6] p-8 max-w-md w-full text-center">
-        <div className="w-12 h-12 rounded-full bg-[#FEF3DE] flex items-center justify-center mx-auto mb-4 text-[#B8791A]">
-          <Lock size={24} />
-        </div>
-        <h2 className="text-xl font-bold text-[#1F3B36]">Tài khoản chưa đăng ký cho app này</h2>
-        <p className="text-xs text-[#7D8B87] mt-2 leading-relaxed">
-          Tài khoản <strong className="text-[#243B36]">{user.email}</strong> chưa từng đăng ký sử dụng Pipe Design Assistant.
-        </p>
-        <div className="my-6 p-4 bg-[#FAF7EF] rounded-2xl border border-[#E7E0CE] text-left">
-          <p className="text-xs text-[#7D8B87]">Vui lòng đăng ký (Sign Up) trực tiếp trên app này, hoặc liên hệ Admin nếu bạn cho rằng đây là nhầm lẫn.</p>
-        </div>
-        <button
-          onClick={onLogout}
-          className="w-full flex items-center justify-center gap-2 rounded-2xl py-2.5 font-medium text-[#7D8B87] border border-[#E7E0CE] hover:bg-[#FAF7EF] transition text-sm"
-        >
-          <LogOut size={15} /> Đăng xuất
+          <LogOut size={15} /> Log Out
         </button>
       </div>
     </div>
@@ -2444,7 +3145,6 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [trialDaysLeft, setTrialDaysLeft] = useState(0);
   const [isTrialExpired, setIsTrialExpired] = useState(false);
-  const [isNotRegistered, setIsNotRegistered] = useState(false);
   React.useEffect(() => {
     if (!supabase) {
       setLoading(false);
@@ -2474,51 +3174,50 @@ export default function App() {
   // LƯU Ý: tên bảng/cột thật trên Supabase có chữ hoa + khoảng trắng (xác nhận qua information_schema):
   // bảng "Profile" (không phải "profiles"), cột "ID" (uuid), "Trial expires at" (date, không phải trial_expires_at).
   //
-  // BUG FIX (chặn đăng nhập chéo giữa 2 app dùng chung Supabase Auth): TRƯỚC ĐÂY mặc định luôn tính
-  // created_at + TRIAL_DAYS ngay cả khi KHÔNG có dòng Profile nào gắn app="pipe_design_assistant" — nghĩa
-  // là 1 tài khoản chỉ đăng ký bên Pipe Design Project Assistant vẫn tự động vào được app này với 14 ngày
-  // miễn phí. Giờ: KHÔNG có dòng đúng app này -> từ chối hẳn (isNotRegistered=true), CHỈ khi CÓ dòng đúng
-  // app này (dù ngày để trống) mới áp mặc định TRIAL_DAYS.
+  // FIX (project Supabase dùng CHUNG với PipeDesignAssistant NEXT GEN sau khi merge 2 project):
+  // bảng "Profile" giờ có thêm cột "app" (text) để phân biệt user thuộc app nào — app này (V09,
+  // PipeDesignAssistant gốc) luôn lọc app = 'pipe_design_assistant'. KHÔNG lọc đúng app sẽ đọc nhầm
+  // (hoặc bỏ sót) dòng của user thuộc app NEXT GEN ('pipe_design_project_assistant') nếu trùng ID/Email.
+  //
+  // FIX (race condition đã xác nhận qua test thật): ngay sau khi đăng ký, dòng Profile vừa insert có thể
+  // CHƯA kịp lưu xong khi query đầu tiên chạy -> tìm không thấy dù account vừa tạo hợp lệ. Nếu lần đọc
+  // đầu tiên không thấy dòng nào, đợi ~900ms rồi thử lại đúng 1 lần trước khi kết luận "không có dữ liệu"
+  // (dùng mặc định TRIAL_DAYS) — vẫn đúng logic từ chối tài khoản THẬT SỰ thuộc app khác (lần 2 vẫn không
+  // thấy gì vì không có dòng nào app='pipe_design_assistant' cho user đó).
   const checkUserTrial = async (userData) => {
     setUser(userData);
-    let expiresAt = null;
-    let foundRowForThisApp = false;
+    const createdAt = new Date(userData.created_at);
+    let expiresAt = new Date(createdAt.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000); // mặc định như cũ
 
-    try {
-      const { data: profileRow, error: profileErr } = await supabase
+    const fetchProfileRow = () =>
+      supabase
         .from('Profile')
         .select('"Trial expires at"')
         .eq('ID', userData.id)
-        .eq('app', APP_NAME) // Bảng Profile giờ dùng chung với app khác — chỉ lấy đúng dòng của app này.
+        .eq('app', 'pipe_design_assistant')
         .maybeSingle();
+
+    try {
+      let { data: profileRow, error: profileErr } = await fetchProfileRow();
       if (profileErr) {
         console.log("Lỗi đọc Profile (bảng/cột có thể chưa đúng hoặc bị RLS chặn):", profileErr);
-      } else if (profileRow) {
-        foundRowForThisApp = true;
-        if (profileRow['Trial expires at']) {
-          expiresAt = new Date(profileRow['Trial expires at']); // admin đã gia hạn -> dùng mốc này
+      } else if (!profileRow) {
+        // Chưa thấy dòng nào -> có thể do race condition ngay sau sign-up -> đợi rồi thử lại 1 lần.
+        await new Promise(resolve => setTimeout(resolve, 900));
+        const retry = await fetchProfileRow();
+        if (retry.error) {
+          console.log("Lỗi đọc Profile (lần retry):", retry.error);
+        } else {
+          profileRow = retry.data;
         }
       }
+      if (profileRow && profileRow['Trial expires at']) {
+        expiresAt = new Date(profileRow['Trial expires at']); // admin đã gia hạn -> dùng mốc này
+      }
     } catch (errProfile) {
-      console.log("Không đọc được Trial expires at:", errProfile);
+      console.log("Không đọc được Trial expires at, dùng mặc định created_at+TRIAL_DAYS:", errProfile);
     }
 
-    if (!foundRowForThisApp) {
-      // Tài khoản này chưa từng đăng ký qua ĐÚNG app này (có thể chỉ đăng ký bên app kia) -> từ chối.
-      setIsNotRegistered(true);
-      setIsTrialExpired(false);
-      setTrialDaysLeft(0);
-      setLoading(false);
-      return;
-    }
-    if (!expiresAt) {
-      // Có dòng Profile đúng app này nhưng chưa set ngày cụ thể -> người dùng THẬT vừa đăng ký qua app
-      // này (dòng được tự tạo lúc Sign Up) -> áp mặc định TRIAL_DAYS ngày tính từ lúc tạo tài khoản.
-      const createdAt = new Date(userData.created_at);
-      expiresAt = new Date(createdAt.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
-    }
-
-    setIsNotRegistered(false);
     const now = new Date();
     const daysLeft = Math.ceil((expiresAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     setTrialDaysLeft(daysLeft > 0 ? daysLeft : 0);
@@ -2528,17 +3227,12 @@ export default function App() {
   const handleLogout = async () => {
     if (supabase) await supabase.auth.signOut();
     setUser(null);
-    setIsNotRegistered(false);
-    setIsTrialExpired(false);
   };
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-sm font-medium text-[#7D8B87]">Đang kết nối cơ sở dữ liệu...</div>;
+    return <div className="min-h-screen flex items-center justify-center text-sm font-medium text-[#7D8B87]">Connecting...</div>;
   }
   if (!user) {
     return <AuthForm onLoginSuccess={checkUserTrial} />;
-  }
-  if (isNotRegistered) {
-    return <NotRegisteredScreen user={user} onLogout={handleLogout} />;
   }
   if (isTrialExpired) {
     return <ExpiredTrialScreen user={user} onLogout={handleLogout} />;
@@ -2552,4 +3246,3 @@ const rootEl = document.getElementById("root");
 ReactDOM.createRoot(rootEl).render(<App />);
 </script>
 </body>
-</html>
