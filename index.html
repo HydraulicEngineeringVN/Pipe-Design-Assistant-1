@@ -1519,10 +1519,15 @@ function exportDesignToExcel(data) {
   // App tính designFlow (đã sửa ở Step 29), giữ đúng nguyên tắc "không suy diễn": nếu phần FU-based bị null
   // (thiếu dữ liệu/ngoài khoảng DB), toàn bộ Design Flow vẫn null — không lặng lẽ bỏ qua phần FU để chỉ
   // hiện phần Flow trực tiếp.
+  // FIX (theo yêu cầu): nếu KHÔNG có fixture nào đóng góp FU/LU (totalFUCold/Hot === 0 — VD chỉ khai custom
+  // fixture kiểu FLOW, khai trực tiếp l/s, không khai FU/LU nào), bỏ qua hẳn bước tra FU->l/s (totalFU=0
+  // luôn NGOÀI khoảng dữ liệu DB nên interpolateFlow() sẽ luôn trả null) — Design Flow khi đó = đúng tổng
+  // l/s khai trực tiếp, giống hệt cách computeLoopBranchFlow() (Loop Sizing) đã làm đúng từ trước (chỉ tra
+  // FU khi cumFU>0). Trường hợp totalFU > 0 nhưng ngoài khoảng DB vẫn giữ null như cũ — không suy diễn.
   const directFlowCold = computeDirectFlowContribution(allFixtures, "Cold Water");
   const directFlowHot = computeDirectFlowContribution(allFixtures, "Hot Water");
-  const fuBasedFlowCold = totalFUCold == null ? null : interpolateFlow(db.fu2flow, standard, flushTypeForFlow, totalFUCold, coldFUResult.maxIndividual, dwellingType);
-  const fuBasedFlowHot = totalFUHot == null ? null : interpolateFlow(db.fu2flow, standard, flushTypeForFlow, totalFUHot, hotFUResult.maxIndividual, dwellingType);
+  const fuBasedFlowCold = totalFUCold === 0 ? 0 : (totalFUCold == null ? null : interpolateFlow(db.fu2flow, standard, flushTypeForFlow, totalFUCold, coldFUResult.maxIndividual, dwellingType));
+  const fuBasedFlowHot = totalFUHot === 0 ? 0 : (totalFUHot == null ? null : interpolateFlow(db.fu2flow, standard, flushTypeForFlow, totalFUHot, hotFUResult.maxIndividual, dwellingType));
   const designFlowCold = fuBasedFlowCold == null ? null : fuBasedFlowCold + directFlowCold;
   const designFlowHot = fuBasedFlowHot == null ? null : fuBasedFlowHot + directFlowHot;
 
@@ -2872,8 +2877,14 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
 
   const designFlow = useMemo(() => {
     if (totalFU == null) return null;
+    // FIX (theo yêu cầu): nếu KHÔNG có fixture nào đóng góp FU/LU (totalFU === 0 — VD người dùng chỉ khai
+    // custom fixture kiểu FLOW, khai trực tiếp l/s, không khai FU hoặc LU nào), bỏ qua hẳn bước tra FU->l/s
+    // (totalFU=0 luôn NGOÀI khoảng dữ liệu DB nên interpolateFlow() sẽ luôn trả null, làm mất luôn phần
+    // directFlowContribution) — Design Flow khi đó = đúng tổng l/s khai trực tiếp, giống hệt cách
+    // computeLoopBranchFlow() (Loop Sizing) đã làm đúng từ trước (chỉ tra FU khi cumFU>0).
+    if (totalFU === 0) return directFlowContribution;
     const fuBasedFlow = interpolateFlow(db.fu2flow, standard, flushingType, totalFU, combinedMaxIndividual, dwellingType);
-    if (fuBasedFlow == null) return null; // giữ đúng behavior cũ: FU ngoài khoảng DB -> vẫn null, không suy diễn
+    if (fuBasedFlow == null) return null; // giữ đúng behavior cũ: FU ngoài khoảng DB (totalFU>0) -> vẫn null, không suy diễn
     return fuBasedFlow + directFlowContribution;
   }, [db, standard, flushingType, totalFU, directFlowContribution, combinedMaxIndividual, dwellingType]);
 
@@ -2898,7 +2909,10 @@ function MainApp({ user, trialDaysLeft, onLogout }) {
   const fuRange = useMemo(() => getFlowRange(db.fu2flow, standard, flushingType, combinedMaxIndividual, dwellingType), [db, standard, flushingType, combinedMaxIndividual, dwellingType]);
 
   const outOfRange = useMemo(() => {
-    if (totalFU == null || !fuRange) return null;
+    // FIX (theo yêu cầu): totalFU === 0 (không khai FU/LU nào — VD chỉ khai custom fixture kiểu FLOW)
+    // KHÔNG còn tra FU->l/s nữa (xem designFlow ở trên) nên không còn ý nghĩa "ngoài khoảng dữ liệu" —
+    // không hiển thị cảnh báo out-of-range trong trường hợp này.
+    if (totalFU == null || totalFU === 0 || !fuRange) return null;
     if (totalFU < fuRange.min) return "below";
     if (totalFU > fuRange.max) return "above";
     return null;
