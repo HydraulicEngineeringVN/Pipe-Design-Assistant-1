@@ -1708,13 +1708,16 @@ function exportLoopDesignToExcel(data) {
   aoa1.push(["Dwelling Type (AS NZS)", standard === "AS NZS" ? (dwellingType || NA) : NA]);
   aoa1.push([]);
   const HEADER_ROW_IDX_1 = aoa1.length;
-  aoa1.push(["Fixture", "Abbreviation", "Total Qty in Loop", unitLabel(standard) + " Cold water", unitLabel(standard) + " Hot water"]);
+  // FIX (theo yêu cầu): thêm 2 cột "L/s Cold water"/"L/s Hot water" — chỉ có giá trị với Custom Fixture
+  // khai bằng L/s trực tiếp (customInputMode="FLOW"); NA cho mọi trường hợp khác (fixture DB hoặc
+  // Custom Fixture khai bằng FU/LU như cũ).
+  aoa1.push(["Fixture", "Abbreviation", "Total Qty in Loop", unitLabel(standard) + " Cold water", unitLabel(standard) + " Hot water", "L/s Cold water (direct)", "L/s Hot water (direct)"]);
   const FIXTURE_START_IDX_1 = aoa1.length;
 
   // Gộp theo loại fixture trên toàn bộ Loop — cộng dồn Qty, KHÔNG lặp lại từng lần dùng.
   // DB fixture: gộp theo fixtureId (identity thật, đổi Standard vẫn đúng loại). Custom fixture: gộp
   // theo tên (không có fixtureId/Standard để tra) — dùng prefix "custom::" để không trùng khoá DB.
-  const fixtureUsage = new Map(); // key -> { qty, isCustom, fixtureId? , customName?, customFuCold?, customFuHot? }
+  const fixtureUsage = new Map(); // key -> { qty, isCustom, fixtureId? , customName?, customInputMode?, customFuCold?, customFuHot?, customLsCold?, customLsHot? }
   (loopRows || []).forEach(row => {
     (row.fixtures || []).forEach(entry => {
       if (entry.isCustom) {
@@ -1724,8 +1727,11 @@ function exportLoopDesignToExcel(data) {
           qty: (prev ? prev.qty : 0) + (entry.qty || 0),
           isCustom: true,
           customName: entry.customName || "(unnamed)",
+          customInputMode: entry.customInputMode || "FU",
           customFuCold: entry.customFuCold,
           customFuHot: entry.customFuHot,
+          customLsCold: entry.customLsCold,
+          customLsHot: entry.customLsHot,
         });
         return;
       }
@@ -1736,26 +1742,31 @@ function exportLoopDesignToExcel(data) {
   });
   fixtureUsage.forEach((usage) => {
     if (usage.isCustom) {
+      const isFlow = usage.customInputMode === "FLOW";
       const fc = Number(usage.customFuCold), fh = Number(usage.customFuHot);
+      const lc = Number(usage.customLsCold), lh = Number(usage.customLsHot);
       aoa1.push([
         `${usage.customName} (Custom)`, "-", usage.qty,
-        Number.isFinite(fc) ? fc : NA, Number.isFinite(fh) ? fh : NA,
+        isFlow ? NA : (Number.isFinite(fc) ? fc : NA),
+        isFlow ? NA : (Number.isFinite(fh) ? fh : NA),
+        isFlow ? (Number.isFinite(lc) ? lc : NA) : NA,
+        isFlow ? (Number.isFinite(lh) ? lh : NA) : NA,
       ]);
       return;
     }
     const fu = fixtureByKey[usage.fixtureId];
-    if (!fu) { aoa1.push([usage.fixtureId, NA, usage.qty, NA, NA]); return; }
-    aoa1.push([fu.name, fu.abbr, usage.qty, fu.fuCold == null ? NA : fu.fuCold, fu.fuHot == null ? NA : fu.fuHot]);
+    if (!fu) { aoa1.push([usage.fixtureId, NA, usage.qty, NA, NA, NA, NA]); return; }
+    aoa1.push([fu.name, fu.abbr, usage.qty, fu.fuCold == null ? NA : fu.fuCold, fu.fuHot == null ? NA : fu.fuHot, NA, NA]);
   });
   if (fixtureUsage.size === 0) {
-    aoa1.push(["(No fixtures declared)", "", "", "", ""]);
+    aoa1.push(["(No fixtures declared)", "", "", "", "", "", ""]);
   }
 
   const wb = XLSX.utils.book_new();
   const ws1 = XLSX.utils.aoa_to_sheet(aoa1);
-  ws1["!cols"] = [{ wch: 34 }, { wch: 15 }, { wch: 16 }, { wch: 13 }, { wch: 13 }];
+  ws1["!cols"] = [{ wch: 34 }, { wch: 15 }, { wch: 16 }, { wch: 13 }, { wch: 13 }, { wch: 18 }, { wch: 18 }];
   const applyStyle1 = (rowIdx, style) => {
-    for (let c = 0; c < 5; c++) {
+    for (let c = 0; c < 7; c++) {
       const addr = XLSX.utils.encode_cell({ r: rowIdx, c });
       if (ws1[addr]) ws1[addr].s = style;
     }
@@ -1980,10 +1991,23 @@ function computeLoopBranchFlow(rows, db, standard, flushingType, fixtureByKey, w
     if (r.inputMode === "fixture") {
       const list = r.fixtures || [];
       let fuSum = 0;
+      let lsSum = 0; // FIX (theo yêu cầu): Custom Fixture khai bằng L/s trực tiếp cộng dồn vào đây, KHÔNG
+                      // quy đổi qua FU — giống hệt cơ chế "FLOW" của Custom Fixture ở Branch Sizing.
       let missing = false;
       let maxIndividual = null; // Bổ sung: LU/FU lớn nhất của 1 fixture đơn lẻ TRONG ĐOẠN NÀY — chỉ BS EN dùng.
       for (const entry of list) {
         if (entry.isCustom) {
+          // FIX (theo yêu cầu): Custom Fixture giờ có 2 kiểu khai — customInputMode="FU" (mặc định, giữ
+          // đúng hành vi cũ) hoặc customInputMode="FLOW" (khai trực tiếp L/s, dùng customLsCold/Hot).
+          // L/s khai trực tiếp KHÔNG tính vào FU/maxIndividual (không có ý nghĩa quy đổi), chỉ cộng dồn
+          // thẳng vào lsSum của đoạn — sau đó cộng vào Flow cuối cùng ở computeLoopBranchFlow bên dưới,
+          // đúng nguyên tắc "không suy diễn" (không tự bịa hệ số FU<->L/s).
+          if (entry.customInputMode === "FLOW") {
+            const rawLs = waterSystem === "Cold Water" ? Number(entry.customLsCold) : Number(entry.customLsHot);
+            if (!Number.isFinite(rawLs)) { missing = true; continue; }
+            lsSum += rawLs * (entry.qty || 0);
+            continue;
+          }
           // Custom fixture: FU nhập trực tiếp, không tra fixtureByKey. Không áp dụng quy tắc
           // WC/UR-không-tính-Hot-Water (không có abbr để nhận diện) — người dùng tự kiểm soát giá trị.
           const rawCustom = waterSystem === "Cold Water" ? Number(entry.customFuCold) : Number(entry.customFuHot);
@@ -2003,7 +2027,7 @@ function computeLoopBranchFlow(rows, db, standard, flushingType, fixtureByKey, w
         fuSum += raw * (entry.qty || 0);
         if (raw > 0 && (maxIndividual == null || raw > maxIndividual)) maxIndividual = raw;
       }
-      return { fu: fuSum, ls: 0, missing, maxIndividual };
+      return { fu: fuSum, ls: lsSum, missing, maxIndividual };
     }
     if (r.inputMode === "FU") {
       const v = Number(r.fuValue);
@@ -2100,14 +2124,22 @@ function newLoopFixtureEntry() {
   // "custom" (isCustom=true, người dùng tự nhập Name/FU Cold/FU Hot trực tiếp) — giống tính năng
   // Custom Fixture đã có ở Branch Sizing, nhưng gọn hơn (không cần Abbreviation/Flow mode riêng vì
   // Loop chỉ cần FU để tính, không có bảng Excel riêng biệt cho custom entry như Branch).
+  // FIX (theo yêu cầu): Custom Fixture trong Loop Sizing giờ có thêm lựa chọn khai báo trực tiếp L/s
+  // (customInputMode="FLOW", dùng customLsCold/customLsHot) thay vì bắt buộc khai FU — giống hệt cách
+  // Branch Sizing đã hỗ trợ (inputMode="FLOW"). Mặc định vẫn là "FU" (customInputMode="FU") để không đổi
+  // hành vi các entry cũ (field customInputMode không tồn tại trên dữ liệu cũ -> coi như "FU", xem
+  // computeLoopBranchFlow()).
   return {
     id: "loop-fx-" + (__loopFixtureEntryIdCounter++),
     isCustom: false,
     fixtureId: "",
     qty: 1,
     customName: "",
+    customInputMode: "FU",
     customFuCold: "",
     customFuHot: "",
+    customLsCold: "",
+    customLsHot: "",
   };
 }
 function newLoopRow() {
@@ -2304,6 +2336,29 @@ function LoopBranchTable({ title, rows, setRows, availableFixtures, fixtureByKey
                               />
                             </Field>
                           </div>
+                          {/* FIX (theo yêu cầu): thêm lựa chọn khai Custom Fixture bằng L/s trực tiếp,
+                              thay vì bắt buộc khai FU/LU — cộng dồn L/s vào kết quả cuối cùng sau khi đã
+                              quy đổi FU->L/s (xem computeLoopBranchFlow: fuFlow + cumLs). Mặc định vẫn là
+                              "Enter FU/LU" để không đổi hành vi cũ. */}
+                          <div className="flex rounded-lg overflow-hidden border border-[#E7E0CE] bg-[#FAF7EF] p-0.5 gap-0.5 w-fit">
+                            <button
+                              onClick={() => updateFixtureEntry(row.id, entry.id, { customInputMode: "FU" })}
+                              className={`px-2 py-1 rounded-md text-[11px] font-medium transition ${
+                                (entry.customInputMode || "FU") === "FU" ? "bg-white text-[#1F7A70] shadow-sm" : "text-[#9AA6A1]"
+                              }`}
+                            >
+                              Enter {unitLabel(standard)}
+                            </button>
+                            <button
+                              onClick={() => updateFixtureEntry(row.id, entry.id, { customInputMode: "FLOW" })}
+                              className={`px-2 py-1 rounded-md text-[11px] font-medium transition ${
+                                entry.customInputMode === "FLOW" ? "bg-white text-[#1F7A70] shadow-sm" : "text-[#9AA6A1]"
+                              }`}
+                            >
+                              Enter L/s
+                            </button>
+                          </div>
+                          {(entry.customInputMode || "FU") === "FU" ? (
                           <div className="grid grid-cols-2 gap-2">
                             <Field label={unitLabel(standard) + " Cold"}>
                               <input
@@ -2320,6 +2375,24 @@ function LoopBranchTable({ title, rows, setRows, availableFixtures, fixtureByKey
                               />
                             </Field>
                           </div>
+                          ) : (
+                          <div className="grid grid-cols-2 gap-2">
+                            <Field label="L/s Cold">
+                              <input
+                                type="text" inputMode="decimal" value={entry.customLsCold}
+                                onChange={e => updateFixtureEntry(row.id, entry.id, { customLsCold: e.target.value })}
+                                className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                              />
+                            </Field>
+                            <Field label="L/s Hot">
+                              <input
+                                type="text" inputMode="decimal" value={entry.customLsHot}
+                                onChange={e => updateFixtureEntry(row.id, entry.id, { customLsHot: e.target.value })}
+                                className="w-full bg-white border border-[#E7E0CE] rounded-lg px-2.5 py-2 text-sm text-[#243B36] focus:outline-none focus:ring-2 focus:ring-[#1F7A70]/30"
+                              />
+                            </Field>
+                          </div>
+                          )}
                         </div>
                       )}
                     </div>
